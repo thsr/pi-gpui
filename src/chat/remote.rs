@@ -121,16 +121,7 @@ impl ChatView {
         let previous_len = self.rows.len();
         match self.send(command) {
             Ok(id) => {
-                self.rows.push(Row::User {
-                    at: Some(now_ms()),
-                    text: SharedString::from(message.to_string()),
-                    steering: queued,
-                    images: attachments::image_paths_in(message)
-                        .into_iter()
-                        .map(Picture::File)
-                        .collect(),
-                });
-                self.pending_prompt = true;
+                self.show_submitted_prompt(id.clone(), message.to_owned(), message, queued);
                 self.plugin_calls.insert(
                     id,
                     PluginCall {

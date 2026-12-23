@@ -383,6 +383,12 @@ enum Tone {
     Error,
 }
 
+/// A composer or plugin prompt already shown before Pi echoes it as a user message.
+struct PendingUserMessage {
+    request_id: String,
+    text: SharedString,
+}
+
 /// Rows are append-only. Indices therefore stay stable, which keeps
 /// `ListState::splice` bookkeeping trivial.
 enum Row {
@@ -543,6 +549,7 @@ pub struct ChatView {
     loading_history: bool,
     /// A prompt was sent and pi has not started (or rejected) it yet.
     pending_prompt: bool,
+    pending_user_messages: Vec<PendingUserMessage>,
     /// Set when rows were replaced wholesale; the list must be reset, not spliced.
     needs_list_reset: bool,
     /// The history from `get_messages` is in `rows`.
@@ -798,6 +805,7 @@ impl ChatView {
             stats_notice: false,
             _usage_tick: Task::ready(()),
             pending_prompt: false,
+            pending_user_messages: Vec::new(),
             needs_list_reset: false,
             history_loaded: false,
             reveal: None,
@@ -1164,6 +1172,7 @@ impl ChatView {
         self.focused_view = None;
         self.running = false;
         self.pending_prompt = false;
+        self.pending_user_messages.clear();
         self.switching_model = false;
         self.forking = None;
         self.jumping = None;
@@ -1297,17 +1306,8 @@ impl ChatView {
 
         let previous_len = self.rows.len();
         match self.send(command) {
-            Ok(_) => {
-                self.rows.push(Row::User {
-                    at: Some(now_ms()),
-                    text: SharedString::from(kept),
-                    steering,
-                    images: attachments::image_paths_in(message)
-                        .into_iter()
-                        .map(Picture::File)
-                        .collect(),
-                });
-                self.pending_prompt = true;
+            Ok(id) => {
+                self.show_submitted_prompt(id, kept, message, steering);
                 self.history_index = None;
                 self.history_recalled = None;
                 self.composer.update(cx, |composer, cx| composer.clear(cx));
@@ -1321,6 +1321,30 @@ impl ChatView {
             }
         }
         cx.notify();
+    }
+
+    fn show_submitted_prompt(
+        &mut self,
+        request_id: String,
+        text: String,
+        typed: &str,
+        steering: bool,
+    ) {
+        let text = SharedString::from(text);
+        self.pending_user_messages.push(PendingUserMessage {
+            request_id,
+            text: text.clone(),
+        });
+        self.rows.push(Row::User {
+            at: Some(now_ms()),
+            text,
+            steering,
+            images: attachments::image_paths_in(typed)
+                .into_iter()
+                .map(Picture::File)
+                .collect(),
+        });
+        self.pending_prompt = true;
     }
 
     fn cancel_run(&mut self, _: &CancelRun, _window: &mut Window, cx: &mut Context<Self>) {
@@ -1430,6 +1454,7 @@ impl ChatView {
             "agent_settled" => {
                 self.running = false;
                 self.pending_prompt = false;
+                self.pending_user_messages.clear();
                 self.close_dialog(dialog::DialogState::Closed, changed, cx);
                 self.queued_dialog_answer = None;
                 self.finish_streaming(changed);
@@ -1454,6 +1479,13 @@ impl ChatView {
             }
             "message_update" => {
                 self.apply_message_update(&record["assistantMessageEvent"], changed)
+            }
+            "message_end" if record["message"]["role"] == "user" => {
+                append_live_user_message(
+                    &mut self.rows,
+                    &mut self.pending_user_messages,
+                    &record["message"],
+                );
             }
             "message_end" if record["message"]["role"] == "assistant" => {
                 self.apply_assistant_end(&record["message"], changed);
@@ -1638,8 +1670,17 @@ impl ChatView {
         }
         let command = record["command"].as_str().unwrap_or("?");
         // Only "started" leads to agent_start; anything else ends the wait here.
-        if command == "prompt" && record["data"]["disposition"] != "started" {
-            self.pending_prompt = false;
+        if command == "prompt" {
+            let disposition = &record["data"]["disposition"];
+            if disposition != "started" {
+                self.pending_prompt = false;
+            }
+            if (record["success"] == false || disposition == "handled")
+                && let Some(id) = record["id"].as_str()
+            {
+                self.pending_user_messages
+                    .retain(|pending| pending.request_id != id);
+            }
         }
         if command == "set_model" {
             self.switching_model = false;
@@ -2369,6 +2410,7 @@ impl ChatView {
     fn reload_transcript(&mut self, cx: &mut Context<Self>) {
         self.log_viewer = None;
         self.rows.clear();
+        self.pending_user_messages.clear();
         self.tool_rows.clear();
         self.active_assistant = None;
         self.markdown_cache.clear();
@@ -3060,6 +3102,7 @@ impl ChatView {
     ) {
         self.running = false;
         self.pending_prompt = false;
+        self.pending_user_messages.clear();
         self.finish_streaming(changed);
         self.close_dialog(dialog::DialogState::Closed, changed, cx);
         self.queued_dialog_answer = None;
@@ -4576,6 +4619,34 @@ fn format_time(at: i64, full: bool) -> String {
     }
 }
 
+fn user_message_row(message: &Value, text: String) -> Row {
+    Row::User {
+        at: message["timestamp"].as_i64(),
+        // Ignore paths from the skill instructions that Pi included in the message.
+        images: Picture::of_message(&message["content"], sessions::split_skill_blocks(&text).1),
+        text: SharedString::from(text),
+        steering: false,
+    }
+}
+
+fn append_live_user_message(
+    rows: &mut Vec<Row>,
+    pending: &mut Vec<PendingUserMessage>,
+    message: &Value,
+) {
+    let text = sessions::message_text(message);
+    // RPC user messages don't carry the originating request ID. Consume one matching echo, not an earlier transcript row with the same text.
+    let typed = sessions::typed_text(&text);
+    if let Some(index) = pending
+        .iter()
+        .position(|sent| sent.text.as_str() == text || sessions::typed_text(&sent.text) == typed)
+    {
+        pending.remove(index);
+    } else {
+        rows.push(user_message_row(message, text));
+    }
+}
+
 /// Rebuilds rows from `get_messages`. Tool calls come from the assistant's
 /// `toolCall` blocks and are completed by the matching `toolResult` message,
 /// the same shape the live stream produces from `tool_execution_*` events.
@@ -4584,19 +4655,7 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
     let mut tool_rows = HashMap::new();
     for message in messages {
         match message["role"].as_str().unwrap_or_default() {
-            "user" => {
-                let text = sessions::message_text(message);
-                rows.push(Row::User {
-                    at: message["timestamp"].as_i64(),
-                    // Not the paths a skill's instructions mention.
-                    images: Picture::of_message(
-                        &message["content"],
-                        sessions::split_skill_blocks(&text).1,
-                    ),
-                    text: SharedString::from(text),
-                    steering: false,
-                })
-            }
+            "user" => rows.push(user_message_row(message, sessions::message_text(message))),
             "assistant" => {
                 let (text, thinking) = assistant_blocks(message);
                 let error = stop_error(message);
@@ -5297,6 +5356,38 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(preview_lines(&long).ends_with("… 8 more lines"));
+    }
+
+    #[test]
+    fn live_extension_feedback_appears_even_when_the_same_text_is_already_in_history() {
+        let note = json!({ "role": "user", "timestamp": 100, "content": [{ "type": "text", "text": "Use a different path." }] });
+        let mut rows = history_rows(std::slice::from_ref(&note), &[]);
+        let mut pending = Vec::new();
+        append_live_user_message(&mut rows, &mut pending, &note);
+        assert_eq!(rows.len(), 2);
+        assert!(
+            matches!(&rows[1], Row::User { at: Some(100), text, .. } if text.as_str() == "Use a different path.")
+        );
+    }
+
+    #[test]
+    fn live_echo_consumes_only_one_matching_submitted_prompt() {
+        let mut rows = Vec::new();
+        let mut pending = Vec::new();
+        let note = json!({ "role": "user", "content": "Try this instead" });
+        for id in ["ui-1", "ui-2"] {
+            rows.push(user_message_row(&note, sessions::message_text(&note)));
+            pending.push(PendingUserMessage {
+                request_id: id.into(),
+                text: "Try this instead".into(),
+            });
+        }
+        append_live_user_message(&mut rows, &mut pending, &note);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(pending[0].request_id, "ui-2");
+        append_live_user_message(&mut rows, &mut pending, &note);
+        assert_eq!(rows.len(), 2);
+        assert!(pending.is_empty());
     }
 
     #[test]
