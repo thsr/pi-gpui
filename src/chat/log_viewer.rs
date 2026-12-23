@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use gpui::relative;
+use gpui::{AvailableSpace, canvas, relative, size};
 
 use crate::selectable::SelectionGroup;
 
@@ -12,8 +12,6 @@ use super::*;
 pub(super) const LOG_CONTEXT: &str = "ToolLog";
 /// The tail of a log file larger than this is shown.
 const MAX_FILE_BYTES: u64 = 16 << 20;
-/// Leave room for the result when the input is long.
-const MAX_LOG_INPUT_LINES: u16 = 8;
 /// Use the shared text viewport for ordinary logs; shape only visible rows of larger logs.
 const MAX_SHARED_LOG_BYTES: usize = 100_000;
 const MAX_SHARED_LOG_LINES: usize = 2_000;
@@ -256,76 +254,119 @@ impl ChatView {
         }
         facts.push(t!("log-lines", count = viewer.line_count));
 
-        // Where the text shown comes from, when it is not everything.
-        let note = if viewer.loading {
-            Some(t!("log-loading"))
-        } else if let Some(error) = &viewer.error {
-            Some(t!("log-file-gone", error = error))
-        } else if viewer.cut_bytes > 0 {
-            Some(t!(
-                "log-showing-the-end",
-                megabytes = viewer.cut_bytes >> 20
-            ))
-        } else if running && log.file.is_some() {
-            Some(t!("log-live").to_string())
-        } else if !active && !viewer.loaded_file && log.output.text.contains("Full output: ") {
-            Some(t!("log-cut-and-gone"))
-        } else {
-            None
-        };
-
-        let body = if let Some(large) = &viewer.large {
-            render_large_log(large, row, &viewer.result.text, &viewer.selection)
-        } else if viewer.result.text.is_empty() {
+        let has_input = viewer.input.is_some();
+        let input_heading = has_input.then(|| {
             div()
-                .flex_1()
-                .px(px(14.))
-                .py(px(6.))
-                .child(
-                    Label::new(if active || viewer.loading {
-                        t!("log-no-output-yet")
-                    } else {
-                        t!("log-no-output")
-                    })
-                    .size(LabelSize::Small)
-                    .color(Color::Placeholder),
-                )
-                .into_any_element()
-        } else {
-            viewer.result.render(
-                row,
-                "log-result",
-                name,
-                source_path,
-                ToolViewport::Fill,
-                &viewer.selection,
-                cx,
-            )
-        };
-
-        let input = viewer.input.as_ref().map(|input| {
-            v_flex()
-                .flex_none()
-                .gap(px(4.))
-                .py(px(6.))
-                .border_b_1()
-                .border_color(colors.border_variant)
+                .w_full()
+                .pt(px(6.))
+                .pb(px(4.))
                 .child(log_section_label(t!("chat-tool-proposed-input")))
-                .when(!input.text.is_empty(), |section| {
-                    section.child(input.render(
+                .into_any_element()
+        });
+        let input = viewer
+            .input
+            .as_ref()
+            .filter(|input| !input.text.is_empty())
+            .map(|input| {
+                v_flex()
+                    .w_full()
+                    .max_h(relative(1.))
+                    .overflow_hidden()
+                    .child(input.render(
                         row,
                         "log-input",
                         name,
                         source_path,
-                        ToolViewport::Lines(MAX_LOG_INPUT_LINES),
+                        ToolViewport::Log {
+                            vertical_padding: px(0.),
+                        },
                         &viewer.selection,
                         cx,
                     ))
+                    .into_any_element()
+            });
+        let result = (!active).then(|| {
+            // Explain when the available result differs from the full saved output.
+            let note = if viewer.loading {
+                Some(t!("log-loading"))
+            } else if let Some(error) = &viewer.error {
+                Some(t!("log-file-gone", error = error))
+            } else if viewer.cut_bytes > 0 {
+                Some(t!(
+                    "log-showing-the-end",
+                    megabytes = viewer.cut_bytes >> 20
+                ))
+            } else if !viewer.loaded_file && log.output.text.contains("Full output: ") {
+                Some(t!("log-cut-and-gone"))
+            } else {
+                None
+            };
+            let heading = v_flex()
+                .w_full()
+                .when(has_input, |heading| {
+                    heading
+                        .child(
+                            div()
+                                .pt(px(6.))
+                                .border_b_1()
+                                .border_color(colors.border_variant),
+                        )
+                        .child(log_section_label(t!("chat-tool-result")))
                 })
+                .children(note.map(|note| {
+                    h_flex()
+                        .flex_none()
+                        .gap(px(6.))
+                        .px(px(14.))
+                        .py(px(5.))
+                        .border_b_1()
+                        .border_color(colors.border_variant)
+                        .child(
+                            Icon::new(IconName::Info)
+                                .size(IconSize::XSmall)
+                                .color(Color::Muted),
+                        )
+                        .child(Label::new(note).size(LabelSize::XSmall).color(Color::Muted))
+                }))
+                .into_any_element();
+            let output = if let Some(large) = &viewer.large {
+                render_large_log(large, row, &viewer.result.text, &viewer.selection)
+            } else if viewer.result.text.is_empty() {
+                div()
+                    .px(px(14.))
+                    .py(px(6.))
+                    .child(
+                        Label::new(if viewer.loading {
+                            t!("log-no-output-yet")
+                        } else {
+                            t!("log-no-output")
+                        })
+                        .size(LabelSize::Small)
+                        .color(Color::Placeholder),
+                    )
+                    .into_any_element()
+            } else {
+                viewer.result.render(
+                    row,
+                    "log-result",
+                    name,
+                    source_path,
+                    ToolViewport::Log {
+                        vertical_padding: px(6.),
+                    },
+                    &viewer.selection,
+                    cx,
+                )
+            };
+            let viewport = v_flex()
+                .w_full()
+                .max_h(relative(1.))
+                .when(viewer.large.is_some(), |panel| panel.h_full())
+                .overflow_hidden()
+                .child(output)
+                .into_any_element();
+            (heading, viewport)
         });
-        let result_heading = input
-            .as_ref()
-            .map(|_| log_section_label(t!("chat-tool-result")));
         let copy_text = viewer.result.text.clone();
         let file = log.file.clone().filter(|_| viewer.loaded_file);
         let editor_text = viewer.result.text.clone();
@@ -442,28 +483,82 @@ impl ChatView {
                                         })),
                                 ),
                         )
-                        .children(input)
-                        .children(result_heading)
-                        .children(note.map(|note| {
-                            h_flex()
-                                .flex_none()
-                                .gap(px(6.))
-                                .px(px(14.))
-                                .py(px(5.))
-                                .border_b_1()
-                                .border_color(colors.border_variant)
-                                .child(
-                                    Icon::new(IconName::Info)
-                                        .size(IconSize::XSmall)
-                                        .color(Color::Muted),
-                                )
-                                .child(Label::new(note).size(LabelSize::XSmall).color(Color::Muted))
-                        }))
-                        .child(body),
+                        .child(log_body(input_heading, input, result)),
                 )
                 .into_any_element(),
         )
     }
+}
+
+// Measure the headings at the modal width, then lay out the scroll viewports against the remaining height.
+fn log_body(
+    mut input_heading: Option<AnyElement>,
+    mut input: Option<AnyElement>,
+    mut result: Option<(AnyElement, AnyElement)>,
+) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            let width = AvailableSpace::Definite(bounds.size.width);
+            let natural = size(width, AvailableSpace::MaxContent);
+            let input_heading_height = input_heading.as_mut().map_or(px(0.), |heading| {
+                heading.layout_as_root(natural, window, cx).height
+            });
+            let result_heading_height = result.as_mut().map_or(px(0.), |(heading, _)| {
+                heading.layout_as_root(natural, window, cx).height
+            });
+            let text_height =
+                (bounds.size.height - input_heading_height - result_heading_height).max(px(0.));
+            let input_limit = if result.is_some() {
+                text_height / 2.
+            } else {
+                text_height
+            };
+            let input_height = input.as_mut().map_or(px(0.), |input| {
+                input
+                    .layout_as_root(
+                        size(width, AvailableSpace::Definite(input_limit)),
+                        window,
+                        cx,
+                    )
+                    .height
+            });
+
+            let mut origin = bounds.origin;
+            if let Some(heading) = &mut input_heading {
+                heading.prepaint_at(origin, window, cx);
+                origin.y += input_heading_height;
+            }
+            if let Some(input) = &mut input {
+                input.prepaint_at(origin, window, cx);
+                origin.y += input_height;
+            }
+            if let Some((heading, viewport)) = &mut result {
+                heading.prepaint_at(origin, window, cx);
+                origin.y += result_heading_height;
+                viewport.prepaint_as_root(
+                    origin,
+                    size(
+                        width,
+                        AvailableSpace::Definite((text_height - input_height).max(px(0.))),
+                    ),
+                    window,
+                    cx,
+                );
+            }
+            (input_heading, input, result)
+        },
+        |_, (input_heading, input, result), window, cx| {
+            for mut element in input_heading.into_iter().chain(input) {
+                element.paint(window, cx);
+            }
+            if let Some((mut heading, mut viewport)) = result {
+                heading.paint(window, cx);
+                viewport.paint(window, cx);
+            }
+        },
+    )
+    .flex_1()
+    .min_h(px(0.))
 }
 
 fn render_large_log(

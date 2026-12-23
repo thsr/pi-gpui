@@ -17,7 +17,7 @@ enum InputSyntax {
 
 pub(super) enum ToolViewport {
     Lines(u16),
-    Fill,
+    Log { vertical_padding: Pixels },
 }
 
 #[derive(Default)]
@@ -108,7 +108,9 @@ impl ToolText {
             .overflow_y_scroll()
             .map(|content| match viewport {
                 ToolViewport::Lines(max_lines) => content.max_h(line_height * f32::from(max_lines)),
-                ToolViewport::Fill => content.flex_1().min_h(px(0.)).py(px(6.)),
+                ToolViewport::Log { vertical_padding } => {
+                    content.flex_auto().min_h(px(0.)).py(vertical_padding)
+                }
             })
             .pl(px(8.))
             .pr(px(14.))
@@ -127,8 +129,8 @@ impl ToolText {
         v_flex()
             .id((section, row))
             .relative()
-            .when(matches!(viewport, ToolViewport::Fill), |panel| {
-                panel.flex_1().min_h(px(0.))
+            .when(matches!(viewport, ToolViewport::Log { .. }), |panel| {
+                panel.flex_auto().min_h(px(0.))
             })
             .child(content)
             .child(capture_tool_wheel(self.scroll.clone(), line_height))
