@@ -155,6 +155,16 @@ mod tests {
             ".size(px(12.))",
             "the check mark in that checkbox",
         ),
+        (
+            "src/chat/tool_card.rs",
+            ".max_h(line_height * f32::from(max_lines))",
+            "tool viewport: a configurable number of already-scaled text lines",
+        ),
+        (
+            "src/chat/log_viewer.rs",
+            ".min_h(line_height)",
+            "virtualized log row: an already-scaled text line, including blank lines",
+        ),
         // Code text: "Code size", not the interface scale.
         (
             "src/markdown.rs",

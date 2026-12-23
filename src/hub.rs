@@ -5066,6 +5066,15 @@ impl HubView {
             };
             stepper(key, format!("{} px", size as u64), step(-1.), step(1.), cx)
         };
+        let tool_lines_stepper = |key, lines: u16, cx: &App| {
+            stepper(
+                key,
+                lines.to_string(),
+                json!(lines.saturating_sub(1).max(1)),
+                json!((lines + 1).min(settings::MAX_TOOL_VIEWPORT_LINES)),
+                cx,
+            )
+        };
         // The interface scale, in tenths.
         let scale_stepper = |scale: f32, cx: &App| {
             stepper(
@@ -5234,6 +5243,24 @@ impl HubView {
                         }
                         .into(),
                         width_control,
+                    ))
+                    .child(row(
+                        t!("settings-tool-input-max-lines").into(),
+                        t!("settings-tool-max-lines-about").into(),
+                        tool_lines_stepper(
+                            "tool_input_max_lines",
+                            current.tool_input_max_lines,
+                            cx,
+                        ),
+                    ))
+                    .child(row(
+                        t!("settings-tool-output-max-lines").into(),
+                        t!("settings-tool-max-lines-about").into(),
+                        tool_lines_stepper(
+                            "tool_output_max_lines",
+                            current.tool_output_max_lines,
+                            cx,
+                        ),
                     ))
                     .child(row(
                         t!("settings-pi-prompts").into(),

@@ -261,7 +261,6 @@ chat-status-working = Arbeitet…
 chat-model = Modell
 chat-restart-pi = pi neu starten
 chat-steering-message = Steuerungsnachricht
-chat-live-log = Live-Protokoll
 chat-full-log = Vollständiges Protokoll
 chat-summary-branch = Zusammenfassung des verlassenen Branches
 chat-summary-compacted = Kontext komprimiert
@@ -287,23 +286,11 @@ chat-ready = Bereit
 chat-empty-hint = Unten eine Aufgabe beschreiben. Enter sendet sie an pi.
 chat-provider-error = Provider-Fehler
 chat-response-interrupted = Antwort unterbrochen.
-chat-hide-output = Ausgabe ausblenden
-chat-show-output = Ausgabe einblenden
 chat-hide-summary = Zusammenfassung ausblenden
 chat-show-summary = Zusammenfassung einblenden
 chat-hide-thought = Gedanken ausblenden
 chat-show-thought = Gedanken einblenden
 chat-open-file = Datei öffnen
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … { $count } weitere Zeile
-   *[other] … { $count } weitere Zeilen
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } frühere Zeile
-   *[other] … { $count } frühere Zeilen
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } Tok./s
 chat-speed-detail = { $tokens } Tokens in { $seconds } s
@@ -634,10 +621,19 @@ settings-new-language = Neue Sprache
 settings-could-not-create-a-language = Sprachdatei konnte nicht erstellt werden: { $error }
 settings-open-the-languages-folder = Sprachen-Ordner öffnen
 settings-appearance = Darstellung
+settings-tool-input-max-lines = Eingabezeilen für Werkzeuge
+settings-tool-output-max-lines = Ausgabezeilen für Werkzeuge
+settings-tool-max-lines-about = Maximale Anzahl sichtbarer Zeilen ohne Scrollen. Der Rest bleibt in der Karte verfügbar.
+chat-tool-queued = In der Warteschlange
 settings-pi-prompts = Erledigte Pi-Rückfragen anzeigen
 settings-pi-prompts-about = Beantwortete oder geschlossene Rückfragen bleiben sichtbar, bis du den Chat-Tab schließt.
 settings-pi-prompts-off = Aus
 settings-pi-prompts-on = An
+chat-show-tool-details = Details anzeigen
+chat-hide-tool-details = Details ausblenden
+chat-tool-proposed-input = Vorgeschlagene Eingabe
+chat-tool-result = Ergebnis
+chat-tool-timeout = Zeitlimit: { $seconds } s
 settings-theme-palette = Theme-Palette
 settings-theme-palette-about = Eingebaute Farben für die Oberfläche und den Code.
 settings-theme-mode = Theme-Modus

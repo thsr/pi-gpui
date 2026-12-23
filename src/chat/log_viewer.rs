@@ -1,66 +1,143 @@
-//! The log of one tool call in an overlay: live while the command runs,
-//! the complete output once it ends (from the file pi saves when it cuts
-//! long output).
+//! One tool call's submitted input and live result, with saved output loaded on demand.
+
+use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::relative;
+
+use crate::selectable::SelectionGroup;
 
 use super::*;
 
 pub(super) const LOG_CONTEXT: &str = "ToolLog";
 /// The tail of a log file larger than this is shown.
 const MAX_FILE_BYTES: u64 = 16 << 20;
+/// Leave room for the result when the input is long.
+const MAX_LOG_INPUT_LINES: u16 = 8;
+/// Use the shared text viewport for ordinary logs; shape only visible rows of larger logs.
+const MAX_SHARED_LOG_BYTES: usize = 100_000;
+const MAX_SHARED_LOG_LINES: usize = 2_000;
+const MAX_VIRTUAL_ROW_BYTES: usize = 2_000;
+
+struct LargeLog {
+    rows: Arc<[Range<usize>]>,
+    is_diff: bool,
+    list: ListState,
+}
 
 pub(super) struct LogViewer {
     pub row: usize,
-    lines: Vec<SharedString>,
-    /// The row text the lines were split from; `None` once they come from
-    /// the log file.
-    source: Option<Arc<str>>,
-    /// The whole text shown, for copying.
-    text: Arc<str>,
-    /// The text shown is a diff, so its lines get diff colors. Decided when
-    /// the text changes, not on every frame.
-    is_diff: bool,
+    input: Option<ToolText>,
+    result: ToolText,
+    large: Option<LargeLog>,
+    line_count: usize,
+    /// Opening a finished call starts at the top; an active call can follow its tail.
+    follow_updates: bool,
+    loaded_file: bool,
     loading: bool,
     /// The file held more than the viewer reads.
     cut_bytes: u64,
     error: Option<String>,
-    list: ListState,
     focus: FocusHandle,
+    selection: Entity<TextSelection>,
+    _selection_subscription: Subscription,
     _load: Task<()>,
 }
 
 impl LogViewer {
-    /// The lines follow the interface scale, and the list keeps the heights
-    /// it measured, those of the lines out of view too: after a settings
-    /// change they are measured again, like the rows of the chat.
     pub(super) fn remeasure(&self) {
-        self.list.reset(self.lines.len());
+        if let Some(large) = &self.large {
+            let scroll = large.list.logical_scroll_top();
+            large.list.reset(large.rows.len());
+            if scroll.item_ix < large.rows.len() {
+                large.list.scroll_to(scroll);
+            }
+        }
+    }
+
+    fn set_result(&mut self, text: Arc<str>, is_edit: bool, cx: &App) {
+        let following = self.follow_updates
+            && self.large.as_ref().map_or_else(
+                || self.result.at_bottom(),
+                |large| {
+                    (large.list.max_offset_for_scrollbar().height
+                        + large.list.scroll_px_offset_for_scrollbar().y)
+                        .abs()
+                        <= px(1.)
+                },
+            );
+        self.line_count = text.lines().count();
+        self.large = if text.len() > MAX_SHARED_LOG_BYTES || self.line_count > MAX_SHARED_LOG_LINES
+        {
+            let rows = virtual_log_rows(&text);
+            let alignment = if following {
+                ListAlignment::Bottom
+            } else {
+                ListAlignment::Top
+            };
+            let list = ListState::new(rows.len(), alignment, px(400.));
+            if !following {
+                if let Some(previous) = &self.large {
+                    list.scroll_to(previous.list.logical_scroll_top());
+                } else if self.follow_updates && !self.result.text.is_empty() {
+                    // A saved log can put many earlier lines before the live tail; anchor to its text.
+                    let (_, line_height) =
+                        LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
+                    let line =
+                        (f32::from(self.result.scroll_top()) / f32::from(line_height)) as usize;
+                    let index = saved_log_anchor(&self.result.text, line, &text, &rows);
+                    list.scroll_to(gpui::ListOffset {
+                        item_ix: index,
+                        offset_in_item: px(0.),
+                    });
+                }
+            }
+            Some(LargeLog {
+                rows,
+                list,
+                is_diff: crate::highlight::looks_like_diff(&text, is_edit),
+            })
+        } else {
+            None
+        };
+        self.result.replace_snapshot(text, following);
     }
 }
 
 impl ChatView {
     pub(super) fn open_log(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Row::Tool { status, log, .. }) = self.rows.get(row) else {
+        let Some(Row::Tool {
+            status,
+            proposed,
+            log,
+            ..
+        }) = self.rows.get(row)
+        else {
             return;
         };
-        let load_file = *status != ToolStatus::Running && log.file.is_some();
+        let active = matches!(status, ToolStatus::Queued | ToolStatus::Running);
+        let load_file = !active && log.file.is_some();
         let focus = cx.focus_handle();
+        let selection = cx.new(|_| TextSelection::new(focus.clone()));
+        let selection_subscription = cx.observe(&selection, |_, _, cx| cx.notify());
         window.focus(&focus);
         self.log_viewer = Some(LogViewer {
             row,
-            lines: Vec::new(),
-            source: None,
-            text: Arc::from(""),
-            is_diff: false,
+            input: proposed.as_ref().map(ToolText::with_fresh_scroll),
+            result: ToolText::default(),
+            large: None,
+            line_count: 0,
+            follow_updates: active,
+            loaded_file: false,
             loading: false,
             cut_bytes: 0,
             error: None,
-            list: ListState::new(0, ListAlignment::Bottom, px(400.)),
             focus,
+            selection,
+            _selection_subscription: selection_subscription,
             _load: Task::ready(()),
         });
-        self.sync_log_viewer();
+        self.sync_log_viewer(cx);
         if load_file {
             self.load_log_file(cx);
         }
@@ -79,44 +156,18 @@ impl ChatView {
     }
 
     /// Takes the row's latest output, unless the full file is shown.
-    fn sync_log_viewer(&mut self) {
+    fn sync_log_viewer(&mut self, cx: &App) {
         let Some(viewer) = &mut self.log_viewer else {
             return;
         };
         let Some(Row::Tool { name, log, .. }) = self.rows.get(viewer.row) else {
             return;
         };
-        if viewer.loading
-            || (viewer.source.is_none() && !viewer.lines.is_empty())
-            || viewer
-                .source
-                .as_ref()
-                .is_some_and(|source| Arc::ptr_eq(source, &log.text))
-        {
+        let output = &log.output.text;
+        if viewer.loading || viewer.loaded_file || Arc::ptr_eq(&viewer.result.text, output) {
             return;
         }
-        let lines: Vec<SharedString> = log
-            .text
-            .lines()
-            .map(|line| SharedString::from(line.to_string()))
-            .collect();
-        let previous = viewer.lines.len();
-        // Appended lines keep the scroll position; a moved window (pi sends
-        // only the newest lines of a long run) starts over at the bottom.
-        let appended = lines.len() >= previous
-            && previous > 0
-            && lines[..previous - 1] == viewer.lines[..previous - 1];
-        if appended {
-            viewer
-                .list
-                .splice(previous - 1..previous, lines.len() - previous + 1);
-        } else {
-            viewer.list.reset(lines.len());
-        }
-        viewer.lines = lines;
-        viewer.is_diff = crate::highlight::looks_like_diff(&log.text, name == "edit");
-        viewer.text = log.text.clone();
-        viewer.source = Some(log.text.clone());
+        viewer.set_result(output.clone(), name == "edit", cx);
     }
 
     /// Reads the complete output pi saved, in the background.
@@ -144,14 +195,8 @@ impl ChatView {
                 viewer.loading = false;
                 match result {
                     Ok((text, cut_bytes)) => {
-                        viewer.lines = text
-                            .lines()
-                            .map(|line| SharedString::from(line.to_string()))
-                            .collect();
-                        viewer.list.reset(viewer.lines.len());
-                        viewer.is_diff = crate::highlight::looks_like_diff(&text, is_edit);
-                        viewer.text = Arc::from(text);
-                        viewer.source = None;
+                        viewer.set_result(Arc::from(text), is_edit, cx);
+                        viewer.loaded_file = true;
                         viewer.cut_bytes = cut_bytes;
                     }
                     // Cleaned up temp files: the row's own output stays.
@@ -172,11 +217,15 @@ impl ChatView {
         {
             self.load_log_file(cx);
         }
-        self.sync_log_viewer();
+        self.sync_log_viewer(cx);
         let viewer = self.log_viewer.as_ref()?;
+        viewer
+            .selection
+            .update(cx, |selection, _| selection.start_frame());
         let Some(Row::Tool {
             name,
             detail,
+            file: tool_file,
             status,
             log,
             ..
@@ -186,9 +235,14 @@ impl ChatView {
         };
         let colors = cx.theme().colors.clone();
         let running = *status == ToolStatus::Running;
+        let active = matches!(status, ToolStatus::Queued | ToolStatus::Running);
         let row = viewer.row;
+        let source_path = tool_file
+            .as_ref()
+            .map_or(detail.as_str(), FileTarget::as_written);
 
         let mut facts = vec![match status {
+            ToolStatus::Queued => t!("chat-tool-queued"),
             ToolStatus::Running => "running".to_string(),
             ToolStatus::Done => "done".to_string(),
             ToolStatus::Failed => "failed".to_string(),
@@ -200,7 +254,7 @@ impl ChatView {
             (false, _, Some(ms)) => facts.push(format_duration(ms)),
             _ => {}
         }
-        facts.push(t!("log-lines", count = viewer.lines.len()));
+        facts.push(t!("log-lines", count = viewer.line_count));
 
         // Where the text shown comes from, when it is not everything.
         let note = if viewer.loading {
@@ -214,19 +268,21 @@ impl ChatView {
             ))
         } else if running && log.file.is_some() {
             Some(t!("log-live").to_string())
-        } else if !running && viewer.source.is_some() && log.text.contains("Full output: ") {
+        } else if !active && !viewer.loaded_file && log.output.text.contains("Full output: ") {
             Some(t!("log-cut-and-gone"))
         } else {
             None
         };
 
-        let body = if viewer.lines.is_empty() {
-            h_flex()
+        let body = if let Some(large) = &viewer.large {
+            render_large_log(large, row, &viewer.result.text, &viewer.selection)
+        } else if viewer.result.text.is_empty() {
+            div()
                 .flex_1()
-                .justify_center()
-                .py(px(40.))
+                .px(px(14.))
+                .py(px(6.))
                 .child(
-                    Label::new(if running {
+                    Label::new(if active || viewer.loading {
                         t!("log-no-output-yet")
                     } else {
                         t!("log-no-output")
@@ -236,71 +292,45 @@ impl ChatView {
                 )
                 .into_any_element()
         } else {
-            let font = crate::settings::Settings::get(cx)
-                .buffer_font_family
-                .clone();
-            let is_diff = viewer.is_diff;
-            let scrollbar = Scrollbar::new("log-scrollbar", viewer.list.clone());
-            let lines = list(
-                viewer.list.clone(),
-                cx.processor(move |this, index: usize, _, cx| {
-                    let Some(line) = this
-                        .log_viewer
-                        .as_ref()
-                        .and_then(|viewer| viewer.lines.get(index))
-                    else {
-                        return div().into_any_element();
-                    };
-                    let diff_style = is_diff
-                        .then(|| crate::highlight::diff_line_style(line, &cx.theme().colors))
-                        .flatten();
-                    let text = if line.is_empty() {
-                        SharedString::new_static(" ")
-                    } else {
-                        line.clone()
-                    };
-                    let spans = diff_style
-                        .map(|(color, _)| {
-                            vec![(
-                                0..text.len(),
-                                crate::selectable::SpanStyle {
-                                    color: Some(color),
-                                    ..Default::default()
-                                },
-                            )]
-                        })
-                        .unwrap_or_default();
-                    div()
-                        .px(px(14.))
-                        .when_some(diff_style.and_then(|(_, bg)| bg), |this, bg| this.bg(bg))
-                        .child(
-                            SelectableText::new(
-                                SharedString::from(format!("log:{row}:{index}")),
-                                text,
-                                &this.selection,
-                            )
-                            .spans(spans)
-                            .size(LabelSize::XSmall)
-                            .monospace(),
-                        )
-                        .into_any_element()
-                }),
+            viewer.result.render(
+                row,
+                "log-result",
+                name,
+                source_path,
+                ToolViewport::Fill,
+                &viewer.selection,
+                cx,
             )
-            .font_family(font)
-            .size_full()
-            .py(px(8.));
-            div()
-                .relative()
-                .flex_1()
-                .min_h(px(0.))
-                .child(lines)
-                .child(scrollbar)
-                .into_any_element()
         };
 
-        let copy_text = viewer.text.clone();
-        let file = log.file.clone().filter(|_| viewer.source.is_none());
-        let editor_text = viewer.text.clone();
+        let input = viewer.input.as_ref().map(|input| {
+            v_flex()
+                .flex_none()
+                .gap(px(4.))
+                .py(px(6.))
+                .border_b_1()
+                .border_color(colors.border_variant)
+                .child(log_section_label(t!("chat-tool-proposed-input")))
+                .when(!input.text.is_empty(), |section| {
+                    section.child(input.render(
+                        row,
+                        "log-input",
+                        name,
+                        source_path,
+                        ToolViewport::Lines(MAX_LOG_INPUT_LINES),
+                        &viewer.selection,
+                        cx,
+                    ))
+                })
+        });
+        let result_heading = input
+            .as_ref()
+            .map(|_| log_section_label(t!("chat-tool-result")));
+        let copy_text = viewer.result.text.clone();
+        let file = log.file.clone().filter(|_| viewer.loaded_file);
+        let editor_text = viewer.result.text.clone();
+        let has_result = !viewer.result.text.is_empty();
+        let selection = viewer.selection.clone();
         Some(
             div()
                 .absolute()
@@ -321,6 +351,12 @@ impl ChatView {
                     v_flex()
                         .key_context(LOG_CONTEXT)
                         .track_focus(&viewer.focus)
+                        .on_action(move |_: &CopySelection, _, cx| {
+                            if let Some(text) = selection.read(cx).selected_text() {
+                                crate::platform::write_clipboard(cx, text);
+                            }
+                            cx.stop_propagation();
+                        })
                         .w(px(980.))
                         .max_w(relative(0.94))
                         .h(relative(0.86))
@@ -341,6 +377,10 @@ impl ChatView {
                                 .border_color(colors.border_variant)
                                 .bg(colors.panel_background)
                                 .child(match status {
+                                    ToolStatus::Queued => Icon::new(IconName::Ellipsis)
+                                        .size(IconSize::XSmall)
+                                        .color(Color::Muted)
+                                        .into_any_element(),
                                     ToolStatus::Running => Spinner::new()
                                         .size(IconSize::XSmall)
                                         .color(Color::Accent)
@@ -373,6 +413,7 @@ impl ChatView {
                                     IconButton::new("log-copy", IconName::Copy)
                                         .size(ButtonSize::Compact)
                                         .icon_size(IconSize::XSmall)
+                                        .disabled(!has_result)
                                         .tooltip(Tooltip::text(t!("log-copy-the-log")))
                                         .on_click(move |_, _, cx| {
                                             crate::platform::write_clipboard(
@@ -385,6 +426,7 @@ impl ChatView {
                                     IconButton::new("log-open", IconName::File)
                                         .size(ButtonSize::Compact)
                                         .icon_size(IconSize::XSmall)
+                                        .disabled(!has_result && file.is_none())
                                         .tooltip(Tooltip::text(t!("log-open-in-editor")))
                                         .on_click(move |_, _, _| {
                                             open_log_in_editor(file.as_deref(), &editor_text)
@@ -400,6 +442,8 @@ impl ChatView {
                                         })),
                                 ),
                         )
+                        .children(input)
+                        .children(result_heading)
                         .children(note.map(|note| {
                             h_flex()
                                 .flex_none()
@@ -420,6 +464,108 @@ impl ChatView {
                 .into_any_element(),
         )
     }
+}
+
+fn render_large_log(
+    large: &LargeLog,
+    row: usize,
+    text: &Arc<str>,
+    selection: &Entity<TextSelection>,
+) -> AnyElement {
+    let rows = large.rows.clone();
+    let text = text.clone();
+    let group = Rc::new(SelectionGroup::new(
+        &format!("log-result:{row}"),
+        SharedString::new(text.clone()),
+    ));
+    let selection = selection.clone();
+    let is_diff = large.is_diff;
+    let lines = list(large.list.clone(), move |index, _, cx| {
+        let range = &rows[index];
+        let line = &text[range.clone()];
+        let diff_style = is_diff
+            .then(|| crate::highlight::diff_line_style(line, &cx.theme().colors))
+            .flatten();
+        let spans = diff_style
+            .map(|(color, _)| {
+                vec![(
+                    0..line.len(),
+                    crate::selectable::SpanStyle {
+                        color: Some(color),
+                        ..Default::default()
+                    },
+                )]
+            })
+            .unwrap_or_default();
+        let (_, line_height) = LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
+        div()
+            .px(px(8.))
+            .min_h(line_height)
+            .when_some(diff_style.and_then(|(_, bg)| bg), |this, bg| this.bg(bg))
+            .child(
+                SelectableText::new(
+                    SharedString::from(format!("log:{row}:{index}")),
+                    SharedString::from(line.to_owned()),
+                    &selection,
+                )
+                .in_group_at(&group, range.start)
+                .spans(spans)
+                .size(LabelSize::XSmall)
+                .monospace(),
+            )
+            .into_any_element()
+    })
+    .size_full()
+    .py(px(6.));
+    div()
+        .relative()
+        .flex_1()
+        .min_h(px(0.))
+        .child(lines)
+        .child(Scrollbar::new("log-scrollbar", large.list.clone()))
+        .into_any_element()
+}
+
+/// Ranges into the original text so selections can span wrapped chunks, blank lines, and line endings.
+fn virtual_log_rows(text: &str) -> Arc<[Range<usize>]> {
+    let mut start = 0;
+    let mut rows = Vec::new();
+    for line in text.split_inclusive('\n') {
+        let end = start
+            + line
+                .strip_suffix('\n')
+                .map(|line| line.strip_suffix('\r').unwrap_or(line))
+                .unwrap_or(line)
+                .len();
+        let next = start + line.len();
+        while end - start > MAX_VIRTUAL_ROW_BYTES {
+            let chunk_end = text.floor_char_boundary(start + MAX_VIRTUAL_ROW_BYTES);
+            rows.push(start..chunk_end);
+            start = chunk_end;
+        }
+        rows.push(start..end);
+        start = next;
+    }
+    rows.into()
+}
+
+fn saved_log_anchor(live: &str, line: usize, saved: &str, rows: &[Range<usize>]) -> usize {
+    live.split_inclusive('\n')
+        .skip(line)
+        .find(|line| !line.trim().is_empty())
+        .and_then(|sample| saved.rfind(sample))
+        .map_or(line, |offset| {
+            rows.partition_point(|range| range.end <= offset)
+        })
+        .min(rows.len().saturating_sub(1))
+}
+
+fn log_section_label(label: String) -> impl IntoElement {
+    div().flex_none().px(px(14.)).pt(px(4.)).child(
+        Label::new(label)
+            .size(LabelSize::XSmall)
+            .color(Color::Muted),
+    )
 }
 
 /// The file, or its last `MAX_FILE_BYTES` and how many bytes came before.
@@ -460,5 +606,33 @@ fn open_log_in_editor(file: Option<&Path>, text: &str) {
     match std::fs::write(&path, text) {
         Ok(()) => crate::platform::open_in_editor(&path),
         Err(error) => eprintln!("pi-gpui: could not write {}: {error}", path.display()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn virtual_rows_select_from_the_original_multiline_document() {
+        let text = format!("first\r\n\n{}\nlast", "届".repeat(MAX_VIRTUAL_ROW_BYTES));
+        let rows = virtual_log_rows(&text);
+        assert_eq!(&text[rows[0].clone()], "first");
+        assert!(rows[1].is_empty());
+        assert!(rows.iter().all(|row| row.len() <= MAX_VIRTUAL_ROW_BYTES));
+        assert_eq!(&text[rows.last().unwrap().clone()], "last");
+        assert_eq!(
+            &text[rows[0].start + 2..rows.last().unwrap().start + 2],
+            &text[2..text.len() - 2]
+        );
+    }
+
+    #[test]
+    fn a_saved_log_anchors_to_the_live_text_not_the_old_line_number() {
+        let live = "latest one\nlatest two\nlatest three\n";
+        let saved = format!("earlier one\nearlier two\n{live}");
+        let rows = virtual_log_rows(&saved);
+        let line = saved_log_anchor(live, 1, &saved, &rows);
+        assert_eq!(&saved[rows[line].clone()], "latest two");
     }
 }

@@ -70,7 +70,6 @@ impl SelectionGroup {
 
     fn append(&self, text: &str) -> usize {
         let start = self.offset.get();
-        debug_assert_eq!(self.text.get(start..start + text.len()), Some(text));
         self.offset.set(start + text.len() + 1);
         start
     }
@@ -410,8 +409,17 @@ impl SelectableText {
         }
     }
 
-    pub(crate) fn in_group(mut self, group: &Rc<SelectionGroup>) -> Self {
+    pub(crate) fn in_group(self, group: &Rc<SelectionGroup>) -> Self {
         let start = group.append(&self.text);
+        self.in_group_at(group, start)
+    }
+
+    /// Virtualized blocks can be laid out out of order, so they supply their own document offset.
+    pub(crate) fn in_group_at(mut self, group: &Rc<SelectionGroup>, start: usize) -> Self {
+        debug_assert_eq!(
+            group.text.get(start..start + self.text.len()),
+            Some(self.text.as_str())
+        );
         self.group = Some((group.clone(), start));
         self
     }

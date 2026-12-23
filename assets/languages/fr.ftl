@@ -261,7 +261,6 @@ chat-status-working = Travaille…
 chat-model = Modèle
 chat-restart-pi = Redémarrer pi
 chat-steering-message = Message de guidage
-chat-live-log = Journal en direct
 chat-full-log = Journal complet
 chat-summary-branch = Résumé de la branche que vous avez quittée
 chat-summary-compacted = Contexte compacté
@@ -287,23 +286,11 @@ chat-ready = Prêt
 chat-empty-hint = Décrivez une tâche ci-dessous. Entrée l’envoie à pi.
 chat-provider-error = Erreur du fournisseur
 chat-response-interrupted = Réponse interrompue.
-chat-hide-output = Masquer la sortie
-chat-show-output = Afficher la sortie
 chat-hide-summary = Masquer le résumé
 chat-show-summary = Afficher le résumé
 chat-hide-thought = Masquer la réflexion
 chat-show-thought = Afficher la réflexion
 chat-open-file = Ouvrir le fichier
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … { $count } ligne de plus
-   *[other] … { $count } lignes de plus
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } ligne précédente
-   *[other] … { $count } lignes précédentes
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } tok/s
 chat-speed-detail = { $tokens } tokens en { $seconds } s
@@ -634,10 +621,19 @@ settings-new-language = Nouvelle langue
 settings-could-not-create-a-language = Impossible de créer un fichier de langue : { $error }
 settings-open-the-languages-folder = Ouvrir le dossier des langues
 settings-appearance = Apparence
+settings-tool-input-max-lines = Lignes d’entrée de l’outil
+settings-tool-output-max-lines = Lignes de sortie de l’outil
+settings-tool-max-lines-about = Nombre maximal de lignes visibles sans défilement. Le reste reste accessible dans la carte.
+chat-tool-queued = En file d’attente
 settings-pi-prompts = Afficher les cartes « Pi a demandé » terminées
 settings-pi-prompts-about = Les demandes traitées ou ignorées restent visibles jusqu’à la fermeture de l’onglet de discussion.
 settings-pi-prompts-off = Non
 settings-pi-prompts-on = Oui
+chat-show-tool-details = Afficher les détails
+chat-hide-tool-details = Masquer les détails
+chat-tool-proposed-input = Entrée proposée
+chat-tool-result = Résultat
+chat-tool-timeout = Délai maximal : { $seconds } s
 settings-theme-palette = Palette du thème
 settings-theme-palette-about = Couleurs intégrées pour l’interface et le code.
 settings-theme-mode = Mode du thème

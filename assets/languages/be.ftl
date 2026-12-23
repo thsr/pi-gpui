@@ -263,7 +263,6 @@ chat-status-working = Працуе…
 chat-model = Мадэль
 chat-restart-pi = Перазапусціць pi
 chat-steering-message = Карэкціруючае паведамленне
-chat-live-log = Лог у рэальным часе
 chat-full-log = Поўны лог
 chat-summary-branch = Зводка галіны, з якой вы пайшлі
 chat-summary-compacted = Кантэкст сціснуты
@@ -289,25 +288,11 @@ chat-ready = Гатова
 chat-empty-hint = Апішыце задачу ніжэй. Enter адправіць яе pi.
 chat-provider-error = Памылка правайдара
 chat-response-interrupted = Адказ перарваны.
-chat-hide-output = Схаваць вывад
-chat-show-output = Паказаць вывад
 chat-hide-summary = Схаваць зводку
 chat-show-summary = Паказаць зводку
 chat-hide-thought = Схаваць разважанне
 chat-show-thought = Паказаць разважанне
 chat-open-file = Адкрыць файл
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … яшчэ { $count } радок
-    [few] … яшчэ { $count } радкі
-   *[many] … яшчэ { $count } радкоў
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } радок вышэй
-    [few] … { $count } радкі вышэй
-   *[many] … { $count } радкоў вышэй
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } ток/с
 chat-speed-detail = { $tokens } токенаў за { $seconds } с
@@ -647,10 +632,19 @@ settings-new-language = Новая мова
 settings-could-not-create-a-language = Не ўдалося стварыць файл мовы: { $error }
 settings-open-the-languages-folder = Адкрыць тэчку моў
 settings-appearance = Афармленне
+settings-tool-input-max-lines = Радкі ўваходных даных інструмента
+settings-tool-output-max-lines = Радкі вываду інструмента
+settings-tool-max-lines-about = Найбольшая колькасць радкоў, бачных без пракручвання. Астатнія даступныя ў картцы.
+chat-tool-queued = У чарзе
 settings-pi-prompts = Паказваць завершаныя карткі «Pi спытаў»
 settings-pi-prompts-about = Запыты, на якія адказалі або якія закрылі, бачныя да закрыцця ўкладкі чата.
 settings-pi-prompts-off = Выкл.
 settings-pi-prompts-on = Укл.
+chat-show-tool-details = Паказаць падрабязнасці
+chat-hide-tool-details = Схаваць падрабязнасці
+chat-tool-proposed-input = Прапанаваныя ўваходныя даныя
+chat-tool-result = Вынік
+chat-tool-timeout = Абмежаванне часу: { $seconds } с
 settings-theme-palette = Палітра тэмы
 settings-theme-palette-about = Убудаваныя колеры інтэрфейсу і кода.
 settings-theme-mode = Рэжым тэмы

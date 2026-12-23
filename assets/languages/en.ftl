@@ -272,7 +272,6 @@ chat-status-working = Working…
 chat-model = Model
 chat-restart-pi = Restart pi
 chat-steering-message = Steering message
-chat-live-log = Live log
 chat-full-log = Full log
 chat-summary-branch = Summary of the branch you left
 chat-summary-compacted = Context compacted
@@ -298,23 +297,11 @@ chat-ready = Ready
 chat-empty-hint = Describe a task below. Enter sends it to pi.
 chat-provider-error = Provider error
 chat-response-interrupted = Response interrupted.
-chat-hide-output = Hide output
-chat-show-output = Show output
 chat-hide-summary = Hide summary
 chat-show-summary = Show summary
 chat-hide-thought = Hide thought
 chat-show-thought = Show thought
 chat-open-file = Open file
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … { $count } more line
-   *[other] … { $count } more lines
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } earlier line
-   *[other] … { $count } earlier lines
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } tok/s
 chat-speed-detail = { $tokens } tokens in { $seconds } s
@@ -645,10 +632,19 @@ settings-new-language = New language
 settings-could-not-create-a-language = Could not create a language file: { $error }
 settings-open-the-languages-folder = Open the languages folder
 settings-appearance = Appearance
+settings-tool-input-max-lines = Tool input lines
+settings-tool-output-max-lines = Tool output lines
+settings-tool-max-lines-about = Maximum visible lines before scrolling. The rest remains available in the card.
+chat-tool-queued = Queued
 settings-pi-prompts = Show completed “Pi asked” cards
 settings-pi-prompts-about = Keep answered or dismissed prompts visible until you close the chat tab.
 settings-pi-prompts-off = Off
 settings-pi-prompts-on = On
+chat-show-tool-details = Show details
+chat-hide-tool-details = Hide details
+chat-tool-proposed-input = Proposed input
+chat-tool-result = Result
+chat-tool-timeout = Timeout: { $seconds } s
 settings-theme-palette = Theme palette
 settings-theme-palette-about = Built-in colors for the interface and code.
 settings-theme-mode = Theme mode

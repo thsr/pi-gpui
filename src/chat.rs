@@ -11,6 +11,7 @@ mod plugin_prompt;
 mod plugin_view;
 mod remote;
 mod slash;
+mod tool_card;
 mod tree;
 mod usage;
 
@@ -43,6 +44,7 @@ use crate::text_input::{self, TextInput};
 use crate::ui::AnimationTicker;
 use crate::ui::prelude::*;
 use file_target::{FileTarget, FoundTarget};
+use tool_card::{ToolText, ToolViewport, proposed_input};
 
 actions!(
     chat,
@@ -103,8 +105,6 @@ const ROW_GUTTER: f32 = 28.;
 /// Room between the fork button and the message it belongs to.
 const FORK_BUTTON_GAP: f32 = 8.;
 const ROW_GROUP: &str = "chat-row";
-const TOOL_OUTPUT_PREVIEW_LINES: usize = 12;
-const TOOL_OUTPUT_PREVIEW_CHARS: usize = 2_000;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -159,6 +159,11 @@ pub fn bind_keys(cx: &mut App) {
         ),
         KeyBinding::new("escape", TreeClose, Some(TREE_CONTEXT)),
         KeyBinding::new("escape", LogClose, Some(log_viewer::LOG_CONTEXT)),
+        KeyBinding::new(
+            &crate::keys::binding("cmd-c"),
+            CopySelection,
+            Some(log_viewer::LOG_CONTEXT),
+        ),
         KeyBinding::new("up", SlashUp, Some(SLASH_CONTEXT)),
         KeyBinding::new("down", SlashDown, Some(SLASH_CONTEXT)),
         KeyBinding::new("tab", SlashComplete, Some(SLASH_CONTEXT)),
@@ -340,12 +345,14 @@ enum SummaryState {
     Aborted,
 }
 
-/// A tool call's output beyond the row's preview.
-#[derive(Clone, Default)]
+/// The tool output shared by the inline card and the full log viewer.
+#[derive(Default)]
 struct ToolLog {
     /// The latest output pi reported. bash sends its last 2,000 lines or
     /// 50 KB, whichever is less, and saves the whole output to `file`.
-    text: Arc<str>,
+    output: ToolText,
+    /// A final edit diff replaces the proposed replacements in the inline card only.
+    has_edit_diff: bool,
     /// The complete output, when pi saved it because it was cut.
     file: Option<PathBuf>,
     started: Option<Instant>,
@@ -371,6 +378,7 @@ struct TreeView {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolStatus {
+    Queued,
     Running,
     Done,
     Failed,
@@ -421,7 +429,7 @@ enum Row {
         /// The file of a `read`, `write` or `edit`, opened by a click on it.
         file: Option<FileTarget>,
         status: ToolStatus,
-        output: String,
+        proposed: Option<ToolText>,
         /// Images the tool returned (e.g. `read` on a picture).
         images: Vec<Picture>,
         /// The user's choice; `None` follows the global default.
@@ -1458,6 +1466,7 @@ impl ChatView {
                 self.close_dialog(dialog::DialogState::Closed, changed, cx);
                 self.queued_dialog_answer = None;
                 self.finish_streaming(changed);
+                self.finish_unresolved_tools(changed);
                 self.request_stats();
                 if record["aborted"].as_bool() == Some(true) {
                     self.push_notice(Tone::Warning, t!("chat-run-stopped"));
@@ -1488,34 +1497,29 @@ impl ChatView {
                 );
             }
             "message_end" if record["message"]["role"] == "assistant" => {
-                self.apply_assistant_end(&record["message"], changed);
+                let message = &record["message"];
+                self.apply_assistant_end(message, changed);
+                queue_tool_calls(
+                    message,
+                    &mut self.rows,
+                    &mut self.tool_rows,
+                    self.plugins.read(cx).session_link_rules(),
+                );
             }
             "tool_execution_start" => {
-                let name = record["toolName"].as_str().unwrap_or("tool").to_string();
-                let detail = tool_detail(&record["args"]);
-                self.rows.push(Row::Tool {
-                    file: FileTarget::from_tool(&name, &record["args"]),
+                let name = record["toolName"].as_str().unwrap_or("tool");
+                let args = &record["args"];
+                let call_id = record["toolCallId"].as_str();
+                let row = start_tool_call(
                     name,
-                    detail,
-                    status: ToolStatus::Running,
-                    output: String::new(),
-                    images: Vec::new(),
-                    expanded: None,
-                    view: None,
-                    log: ToolLog {
-                        started: Some(Instant::now()),
-                        ..ToolLog::default()
-                    },
-                    links: session_links::collect(
-                        self.plugins.read(cx).session_link_rules(),
-                        record["toolName"].as_str().unwrap_or_default(),
-                        &record["args"],
-                        &Value::Null,
-                    ),
-                });
-                if let Some(call_id) = record["toolCallId"].as_str() {
-                    self.tool_rows
-                        .insert(call_id.to_string(), self.rows.len() - 1);
+                    args,
+                    call_id,
+                    &mut self.rows,
+                    &mut self.tool_rows,
+                    self.plugins.read(cx).session_link_rules(),
+                );
+                changed.push(row);
+                if let Some(call_id) = call_id {
                     self.open_plugin_view(record, call_id, cx);
                     let context = CommandContext {
                         workspace: Some(self.workspace.clone()),
@@ -1543,7 +1547,6 @@ impl ChatView {
                         name,
                         file,
                         status,
-                        output,
                         images,
                         log,
                         links,
@@ -1561,22 +1564,14 @@ impl ChatView {
                         file.set_changed_line(&result["details"]);
                     }
                     let text = tool_result_text(name, result);
-                    // Live output shows its newest lines; a finished bash
-                    // too, since the end (errors, exit code) matters most.
-                    *output = if !finished || is_shell(name) {
-                        tail_lines(&text)
-                    } else {
-                        preview_lines(&text)
-                    };
-                    log.text = Arc::from(text);
+                    log.has_edit_diff =
+                        finished && name == "edit" && tool_result_diff(result).is_some();
+                    log.output.replace_live(text, !finished || is_shell(name));
                     if let Some(file) = result["details"]["fullOutputPath"].as_str() {
                         log.file = Some(PathBuf::from(file));
                     }
                     if finished {
-                        log.duration_ms = record["durationMs"].as_u64().or_else(|| {
-                            log.started
-                                .map(|started| started.elapsed().as_millis() as u64)
-                        });
+                        log.duration_ms = record["durationMs"].as_u64();
                         if self
                             .log_viewer
                             .as_ref()
@@ -2841,10 +2836,9 @@ impl ChatView {
         }
     }
 
-    fn toggle_tool(&mut self, row: usize, cx: &mut Context<Self>) {
-        let default = details_expanded(cx);
+    fn toggle_tool(&mut self, row: usize, open: bool, cx: &mut Context<Self>) {
         if let Some(Row::Tool { expanded, .. }) = self.rows.get_mut(row) {
-            *expanded = Some(!expanded.unwrap_or(default));
+            *expanded = Some(!open);
             self.list_state.splice(row..row + 1, 1);
             cx.notify();
         }
@@ -3046,6 +3040,17 @@ impl ChatView {
         changed.push(index);
     }
 
+    fn finish_unresolved_tools(&mut self, changed: &mut Vec<usize>) {
+        for &index in self.tool_rows.values() {
+            if let Some(Row::Tool { status, .. }) = self.rows.get_mut(index)
+                && matches!(status, ToolStatus::Queued | ToolStatus::Running)
+            {
+                *status = ToolStatus::Failed;
+                changed.push(index);
+            }
+        }
+    }
+
     fn finish_streaming(&mut self, changed: &mut Vec<usize>) {
         self.answer_clock = None;
         if let Some(index) = self.active_assistant.take()
@@ -3104,6 +3109,7 @@ impl ChatView {
         self.pending_prompt = false;
         self.pending_user_messages.clear();
         self.finish_streaming(changed);
+        self.finish_unresolved_tools(changed);
         self.close_dialog(dialog::DialogState::Closed, changed, cx);
         self.queued_dialog_answer = None;
         self.fail_plugin_calls(cx);
@@ -3415,7 +3421,7 @@ impl ChatView {
                 detail,
                 file,
                 status,
-                output,
+                proposed,
                 images,
                 expanded,
                 view,
@@ -3427,31 +3433,38 @@ impl ChatView {
                     .as_ref()
                     .map(|call_id| self.render_plugin_view(call_id, name, cx));
                 let plugin_prompt = self.render_plugin_prompt(index, window, cx);
-                let has_details = !output.is_empty() || !images.is_empty();
+                let proposed = proposed.as_ref().filter(|_| !log.has_edit_diff);
+                let has_output = !log.output.text.is_empty() || !images.is_empty();
+                let has_details = proposed.is_some() || has_output;
                 let running = *status == ToolStatus::Running;
-                // Output streams in open, unless the user closed this row.
-                let open = expanded.unwrap_or(default_open || (running && !output.is_empty()))
-                    && has_details;
+                // Proposals and live output start open even when Step Details is collapsed.
+                let active = matches!(status, ToolStatus::Queued | ToolStatus::Running);
+                let open = has_details && expanded.unwrap_or(active || default_open);
                 let timing = match (running, log.started, log.duration_ms) {
                     (true, Some(started), _) => Some(format!("{} s", started.elapsed().as_secs())),
                     (false, _, Some(ms)) => Some(format_duration(ms)),
                     _ => None,
                 };
-                let log_button =
-                    (!log.text.is_empty() || log.file.is_some()).then(|| {
+                let log_button = (active || proposed.is_some() || has_output || log.file.is_some())
+                    .then(|| {
                         IconButton::new(("tool-log", index), IconName::Terminal)
                             .size(ButtonSize::Compact)
                             .icon_size(IconSize::XSmall)
-                            .tooltip(Tooltip::text(if running {
-                                t!("chat-live-log")
-                            } else {
-                                t!("chat-full-log")
-                            }))
+                            .tooltip(Tooltip::text(t!("chat-full-log")))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_log(index, window, cx)
                             }))
                     });
                 let status_icon = match status {
+                    ToolStatus::Queued => div()
+                        .id(("tool-queued", index))
+                        .tooltip(Tooltip::text(t!("chat-tool-queued")))
+                        .child(
+                            Icon::new(IconName::Ellipsis)
+                                .size(IconSize::XSmall)
+                                .color(Color::Muted),
+                        )
+                        .into_any_element(),
                     ToolStatus::Running => Spinner::new()
                         .size(IconSize::XSmall)
                         .color(Color::Accent)
@@ -3528,41 +3541,71 @@ impl ChatView {
                                 this.child(disclosure_button(
                                     ("tool-disclosure", index),
                                     open,
-                                    Disclosed::Output,
-                                    cx.listener(move |this, _, _, cx| this.toggle_tool(index, cx)),
+                                    Disclosed::Tool,
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.toggle_tool(index, open, cx)
+                                    }),
                                 ))
                             }),
                     )
                     .when(open, |this| {
-                        let spans = tool_output_spans(name, detail, output, &colors);
-                        let base_color = if spans.is_empty() {
-                            Color::Muted
-                        } else {
-                            Color::Default
-                        };
-                        this.child(
-                            div()
-                                .px(px(8.))
+                        let settings = crate::settings::Settings::get(cx);
+                        let source_path = file
+                            .as_ref()
+                            .map_or(detail.as_str(), FileTarget::as_written);
+                        let section = || {
+                            v_flex()
+                                .gap(px(4.))
                                 .py(px(6.))
                                 .border_t_1()
                                 .border_color(colors.border_variant)
-                                .child(
-                                    SelectableText::new(
-                                        key("output"),
-                                        SharedString::from(output.clone()),
+                        };
+                        let heading = |text| {
+                            div()
+                                .px(px(8.))
+                                .child(Label::new(text).size(LabelSize::XSmall).color(Color::Muted))
+                        };
+                        this.children(proposed.map(|input| {
+                            section()
+                                .child(heading(t!("chat-tool-proposed-input")))
+                                .when(!input.text.is_empty(), |section| {
+                                    section.child(input.render(
+                                        index,
+                                        "tool-input",
+                                        name,
+                                        source_path,
+                                        ToolViewport::Lines(settings.tool_input_max_lines),
                                         &self.selection,
-                                    )
-                                    .spans(spans)
-                                    .size(LabelSize::XSmall)
-                                    .color(base_color)
-                                    .monospace(),
-                                )
-                                .when(!images.is_empty(), |this| {
-                                    this.child(
-                                        div().pt(px(6.)).child(thumbnails(index, images, &colors)),
-                                    )
-                                }),
-                        )
+                                        cx,
+                                    ))
+                                })
+                        }))
+                        .when(has_output, |this| {
+                            this.child(
+                                section()
+                                    .when(proposed.is_some(), |section| {
+                                        section.child(heading(t!("chat-tool-result")))
+                                    })
+                                    .when(!log.output.text.is_empty(), |section| {
+                                        section.child(log.output.render(
+                                            index,
+                                            "tool-output",
+                                            name,
+                                            source_path,
+                                            ToolViewport::Lines(settings.tool_output_max_lines),
+                                            &self.selection,
+                                            cx,
+                                        ))
+                                    })
+                                    .when(!images.is_empty(), |section| {
+                                        section.child(
+                                            div()
+                                                .px(px(8.))
+                                                .child(thumbnails(index, images, &colors)),
+                                        )
+                                    }),
+                            )
+                        })
                     })
                     .children(session_links)
                     .children(plugin_prompt)
@@ -4624,6 +4667,88 @@ fn format_time(at: i64, full: bool) -> String {
     }
 }
 
+fn assistant_tool_calls(message: &Value) -> impl Iterator<Item = &Value> {
+    message["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|block| block["type"] == "toolCall")
+}
+
+fn tool_call_row(
+    name: &str,
+    args: &Value,
+    status: ToolStatus,
+    link_rules: &[SessionLinkRule],
+) -> Row {
+    Row::Tool {
+        name: name.to_owned(),
+        detail: tool_detail(args),
+        file: FileTarget::from_tool(name, args),
+        status,
+        proposed: proposed_input(name, args),
+        images: Vec::new(),
+        expanded: None,
+        view: None,
+        log: ToolLog::default(),
+        links: session_links::collect(link_rules, name, args, &Value::Null),
+    }
+}
+
+/// The whole assistant message arrives before Pi asks for the first approval in a batch.
+fn queue_tool_calls(
+    message: &Value,
+    rows: &mut Vec<Row>,
+    tool_rows: &mut HashMap<String, usize>,
+    link_rules: &[SessionLinkRule],
+) {
+    if matches!(message["stopReason"].as_str(), Some("aborted" | "error")) {
+        return;
+    }
+    for block in assistant_tool_calls(message) {
+        let Some(id) = block["id"].as_str() else {
+            continue;
+        };
+        if tool_rows.contains_key(id) {
+            continue;
+        }
+        tool_rows.insert(id.to_owned(), rows.len());
+        let name = block["name"].as_str().unwrap_or("tool");
+        rows.push(tool_call_row(
+            name,
+            &block["arguments"],
+            ToolStatus::Queued,
+            link_rules,
+        ));
+    }
+}
+
+/// Promote the existing card by call ID; keep a fallback for starts without an assistant block.
+fn start_tool_call(
+    name: &str,
+    args: &Value,
+    id: Option<&str>,
+    rows: &mut Vec<Row>,
+    tool_rows: &mut HashMap<String, usize>,
+    link_rules: &[SessionLinkRule],
+) -> usize {
+    let index = id
+        .and_then(|id| tool_rows.get(id).copied())
+        .unwrap_or_else(|| {
+            let index = rows.len();
+            rows.push(tool_call_row(name, args, ToolStatus::Queued, link_rules));
+            if let Some(id) = id {
+                tool_rows.insert(id.to_owned(), index);
+            }
+            index
+        });
+    if let Row::Tool { status, log, .. } = &mut rows[index] {
+        *status = ToolStatus::Running;
+        log.started = Some(Instant::now());
+    }
+    index
+}
+
 fn user_message_row(message: &Value, text: String) -> Row {
     Row::User {
         at: message["timestamp"].as_i64(),
@@ -4675,28 +4800,14 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                         speed: None,
                     });
                 }
-                for block in message["content"].as_array().into_iter().flatten() {
-                    if block["type"] != "toolCall" {
-                        continue;
-                    }
-                    let name = block["name"].as_str().unwrap_or("tool").to_string();
-                    rows.push(Row::Tool {
-                        links: session_links::collect(
-                            link_rules,
-                            &name,
-                            &block["arguments"],
-                            &Value::Null,
-                        ),
-                        file: FileTarget::from_tool(&name, &block["arguments"]),
+                for block in assistant_tool_calls(message) {
+                    let name = block["name"].as_str().unwrap_or("tool");
+                    rows.push(tool_call_row(
                         name,
-                        detail: tool_detail(&block["arguments"]),
-                        status: ToolStatus::Running,
-                        output: String::new(),
-                        images: Vec::new(),
-                        expanded: None,
-                        view: None,
-                        log: ToolLog::default(),
-                    });
+                        &block["arguments"],
+                        ToolStatus::Queued,
+                        link_rules,
+                    ));
                     if let Some(id) = block["id"].as_str() {
                         tool_rows.insert(id.to_string(), rows.len() - 1);
                     }
@@ -4711,7 +4822,6 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                         name,
                         file,
                         status,
-                        output,
                         images,
                         log,
                         links,
@@ -4728,13 +4838,8 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                     if let Some(file) = file {
                         file.set_changed_line(&message["details"]);
                     }
-                    let text = tool_result_text(name, message);
-                    *output = if is_shell(name) {
-                        tail_lines(&text)
-                    } else {
-                        preview_lines(&text)
-                    };
-                    log.text = Arc::from(text);
+                    log.has_edit_diff = name == "edit" && tool_result_diff(message).is_some();
+                    log.output = ToolText::from_history(tool_result_text(name, message));
                     log.file = message["details"]["fullOutputPath"]
                         .as_str()
                         .map(PathBuf::from);
@@ -4757,12 +4862,15 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                     } else {
                         ToolStatus::Failed
                     },
-                    output: tail_lines(text),
+                    proposed: proposed_input(
+                        "bash (manual)",
+                        &json!({ "command": message["command"] }),
+                    ),
                     images: Vec::new(),
                     expanded: None,
                     view: None,
                     log: ToolLog {
-                        text: Arc::from(text),
+                        output: ToolText::from_history(text.to_owned()),
                         file: message["fullOutputPath"].as_str().map(PathBuf::from),
                         ..ToolLog::default()
                     },
@@ -4795,7 +4903,7 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
     // A call without a result was interrupted; do not show it as still running.
     for row in &mut rows {
         if let Row::Tool { status, .. } = row
-            && *status == ToolStatus::Running
+            && *status == ToolStatus::Queued
         {
             *status = ToolStatus::Failed;
         }
@@ -4930,7 +5038,7 @@ fn thumbnails(row: usize, images: &[Picture], colors: &crate::ui::ThemeColors) -
 /// What a disclosure button opens.
 #[derive(Clone, Copy)]
 enum Disclosed {
-    Output,
+    Tool,
     Summary,
     Thought,
 }
@@ -4952,8 +5060,8 @@ fn disclosure_button(
     .size(ButtonSize::Compact)
     .icon_size(IconSize::XSmall)
     .tooltip(Tooltip::text(match (what, open) {
-        (Disclosed::Output, true) => t!("chat-hide-output"),
-        (Disclosed::Output, false) => t!("chat-show-output"),
+        (Disclosed::Tool, true) => t!("chat-hide-tool-details"),
+        (Disclosed::Tool, false) => t!("chat-show-tool-details"),
         (Disclosed::Summary, true) => t!("chat-hide-summary"),
         (Disclosed::Summary, false) => t!("chat-show-summary"),
         (Disclosed::Thought, true) => t!("chat-hide-thought"),
@@ -5037,10 +5145,7 @@ fn content_text(result: &Value) -> String {
 fn tool_result_text(name: &str, result: &Value) -> String {
     let text = content_text(result);
     if name == "edit"
-        && let Some(diff) = result["details"]["diff"]
-            .as_str()
-            .or_else(|| result["details"]["patch"].as_str())
-            .filter(|diff| !diff.trim().is_empty())
+        && let Some(diff) = tool_result_diff(result)
         && !text.contains(diff)
     {
         if text.is_empty() {
@@ -5049,6 +5154,13 @@ fn tool_result_text(name: &str, result: &Value) -> String {
         return format!("{text}\n{diff}");
     }
     text
+}
+
+fn tool_result_diff(result: &Value) -> Option<&str> {
+    result["details"]["diff"]
+        .as_str()
+        .or_else(|| result["details"]["patch"].as_str())
+        .filter(|diff| !diff.trim().is_empty())
 }
 
 /// Language token inferred from a file-oriented tool's detail string (e.g.
@@ -5078,13 +5190,15 @@ fn tool_output_language(detail: &str) -> Option<&str> {
     }
 }
 
-/// Syntax or diff highlights for a tool call's output preview.
+type ToolSpans = Vec<(std::ops::Range<usize>, crate::selectable::SpanStyle)>;
+
+/// Syntax or diff highlights for a tool result.
 fn tool_output_spans(
     name: &str,
     detail: &str,
     output: &str,
     colors: &crate::ui::ThemeColors,
-) -> Vec<(std::ops::Range<usize>, crate::selectable::SpanStyle)> {
+) -> ToolSpans {
     if crate::highlight::looks_like_diff(output, name == "edit") {
         return crate::highlight::highlight_diff(output, colors)
             .iter()
@@ -5104,14 +5218,12 @@ fn tool_output_spans(
     if name != "read" {
         return Vec::new();
     }
-    // A longer preview ends with a "… N more lines" note, which is not code.
-    let code = if output.lines().count() > TOOL_OUTPUT_PREVIEW_LINES {
-        output.rsplit_once('\n').map_or(output, |(code, _)| code)
-    } else {
-        output
-    };
-    if let Some(language) = tool_output_language(detail)
-        && let Some(highlights) = crate::highlight::highlight(code, Some(language), &colors.syntax)
+    code_spans(output, tool_output_language(detail), colors)
+}
+
+fn code_spans(text: &str, language: Option<&str>, colors: &crate::ui::ThemeColors) -> ToolSpans {
+    if let Some(language) = language
+        && let Some(highlights) = crate::highlight::highlight(text, Some(language), &colors.syntax)
     {
         return highlights
             .iter()
@@ -5151,45 +5263,6 @@ fn tool_detail(args: &Value) -> String {
             }
         });
     truncate_chars(&detail, 160)
-}
-
-fn preview_lines(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut preview = truncate_chars(
-        &lines
-            .iter()
-            .take(TOOL_OUTPUT_PREVIEW_LINES)
-            .copied()
-            .collect::<Vec<_>>()
-            .join("\n"),
-        TOOL_OUTPUT_PREVIEW_CHARS,
-    );
-    if lines.len() > TOOL_OUTPUT_PREVIEW_LINES {
-        preview.push('\n');
-        preview.push_str(&t!(
-            "chat-more-lines",
-            count = lines.len() - TOOL_OUTPUT_PREVIEW_LINES
-        ));
-    }
-    preview
-}
-
-/// The newest lines of output, for a command that is still running (or a
-/// finished one, whose end says how it went).
-fn tail_lines(text: &str) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let start = lines.len().saturating_sub(TOOL_OUTPUT_PREVIEW_LINES);
-    let tail = lines[start..].join("\n");
-    // Keep the end of an overlong line, not its start.
-    let tail = match tail.char_indices().rev().nth(TOOL_OUTPUT_PREVIEW_CHARS) {
-        Some((index, _)) => format!("…{}", &tail[index..]),
-        None => tail,
-    };
-    if start > 0 {
-        format!("{}\n{tail}", t!("chat-earlier-lines", count = start))
-    } else {
-        tail
-    }
 }
 
 fn is_shell(tool: &str) -> bool {
@@ -5293,15 +5366,6 @@ mod tests {
     }
 
     #[test]
-    fn tail_keeps_the_newest_lines() {
-        let text: String = (1..=30).map(|line| format!("line {line}\n")).collect();
-        let tail = tail_lines(&text);
-        assert!(tail.starts_with("… 18 earlier lines\nline 19"));
-        assert!(tail.ends_with("line 30"));
-        assert_eq!(tail_lines("one\ntwo"), "one\ntwo");
-    }
-
-    #[test]
     fn durations_read_naturally() {
         assert_eq!(format_duration(850), "850 ms");
         assert_eq!(format_duration(4_210), "4.2 s");
@@ -5354,13 +5418,8 @@ mod tests {
     }
 
     #[test]
-    fn previews_respect_char_boundaries() {
+    fn tool_headers_respect_char_boundaries() {
         assert_eq!(truncate_chars("größe", 3), "grö…");
-        let long = (1..=20)
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(preview_lines(&long).ends_with("… 8 more lines"));
     }
 
     #[test]
@@ -5413,7 +5472,7 @@ mod tests {
         assert_eq!(rows.len(), 5);
         assert!(matches!(&rows[0], Row::User { text, .. } if text.as_ref() == "list files"));
         assert!(
-            matches!(&rows[2], Row::Tool { status: ToolStatus::Done, output, .. } if output == "src")
+            matches!(&rows[2], Row::Tool { status: ToolStatus::Done, log, .. } if &*log.output.text == "src")
         );
         // No result for "b": shown as interrupted, not running forever.
         assert!(matches!(
@@ -5424,6 +5483,118 @@ mod tests {
             }
         ));
         assert!(matches!(&rows[4], Row::Assistant { text, .. } if text == "done"));
+    }
+
+    #[test]
+    fn queues_every_batch_card_before_promoting_one_call_at_a_time() {
+        let msg = json!({ "stopReason": "toolUse", "content": [
+            { "type": "toolCall", "id": "w", "name": "write", "arguments": { "path": "test.go", "content": "package test" } },
+            { "type": "toolCall", "id": "b", "name": "bash", "arguments": { "command": "pwd" } },
+        ] });
+        let mut rows = Vec::new();
+        let mut ids = HashMap::new();
+        queue_tool_calls(&msg, &mut rows, &mut ids, &[]);
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|row| matches!(
+            row,
+            Row::Tool {
+                status: ToolStatus::Queued,
+                proposed: Some(_),
+                ..
+            }
+        )));
+        assert_eq!(
+            start_tool_call(
+                "write",
+                &msg["content"][0]["arguments"],
+                Some("w"),
+                &mut rows,
+                &mut ids,
+                &[]
+            ),
+            0
+        );
+        assert!(matches!(
+            rows[0],
+            Row::Tool {
+                status: ToolStatus::Running,
+                ..
+            }
+        ));
+        assert!(matches!(
+            rows[1],
+            Row::Tool {
+                status: ToolStatus::Queued,
+                ..
+            }
+        ));
+        assert_eq!(
+            start_tool_call(
+                "bash",
+                &msg["content"][1]["arguments"],
+                Some("b"),
+                &mut rows,
+                &mut ids,
+                &[]
+            ),
+            1
+        );
+        assert_eq!(rows.len(), 2);
+    }
+
+    #[test]
+    fn history_keeps_submitted_write_and_the_entire_result_separately() {
+        let original = "package example\n".repeat(40);
+        let result = "line of output\n".repeat(40);
+        let rows = history_rows(
+            &[
+                json!({ "role": "assistant", "content": [
+                { "type": "toolCall", "id": "w", "name": "write", "arguments": {
+                    "path": "test.go", "content": original
+                } }
+            ] }),
+                json!({ "role": "toolResult", "toolCallId": "w", "isError": false,
+                "content": [{ "type": "text", "text": result }] }),
+            ],
+            &[],
+        );
+        let Row::Tool {
+            proposed: Some(input),
+            log,
+            ..
+        } = &rows[0]
+        else {
+            panic!("missing write card")
+        };
+        assert_eq!(&*input.text, original);
+        assert_eq!(&*log.output.text, result);
+    }
+
+    #[test]
+    fn edit_history_retains_proposed_replacements_alongside_the_final_diff() {
+        let rows = history_rows(
+            &[
+                json!({ "role": "assistant", "content": [
+                { "type": "toolCall", "id": "e", "name": "edit", "arguments": {
+                    "path": "test.go", "edits": [{ "oldText": "before", "newText": "after" }]
+                } }
+            ] }),
+                json!({ "role": "toolResult", "toolCallId": "e", "isError": false,
+                "details": { "diff": "-1 before\n+1 after" } }),
+            ],
+            &[],
+        );
+        let Row::Tool {
+            proposed: Some(input),
+            log,
+            ..
+        } = &rows[0]
+        else {
+            panic!("missing edit input")
+        };
+        assert_eq!(&*input.text, "-before\n+after\n");
+        assert_eq!(&*log.output.text, "-1 before\n+1 after");
+        assert!(log.has_edit_diff);
     }
 
     #[test]
@@ -5506,12 +5677,13 @@ mod tests {
             &colors,
         );
         assert!(write_spans.is_empty());
-        // The "… N more lines" note under a long read stays plain.
-        let preview = preview_lines(&"let x = 1;\n".repeat(TOOL_OUTPUT_PREVIEW_LINES + 9));
-        let note_start = preview.rfind('\n').unwrap() + 1;
-        let read_spans = tool_output_spans("read", "src/a.rs", &preview, &colors);
-        assert!(!read_spans.is_empty());
-        assert!(read_spans.iter().all(|(range, _)| range.end <= note_start));
+        let long_read = "let x = 1;\n".repeat(30);
+        let read_spans = tool_output_spans("read", "src/a.rs", &long_read, &colors);
+        assert!(
+            read_spans
+                .iter()
+                .any(|(range, _)| range.start >= long_read.len() - 11)
+        );
     }
 
     #[test]

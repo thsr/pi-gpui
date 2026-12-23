@@ -261,7 +261,6 @@ chat-status-working = Trabalhando…
 chat-model = Modelo
 chat-restart-pi = Reiniciar o pi
 chat-steering-message = Mensagem de direcionamento
-chat-live-log = Log ao vivo
 chat-full-log = Log completo
 chat-summary-branch = Resumo do ramo que você deixou
 chat-summary-compacted = Contexto compactado
@@ -287,23 +286,11 @@ chat-ready = Pronto
 chat-empty-hint = Descreva uma tarefa abaixo. Enter envia para o pi.
 chat-provider-error = Erro do provedor
 chat-response-interrupted = Resposta interrompida.
-chat-hide-output = Ocultar a saída
-chat-show-output = Mostrar a saída
 chat-hide-summary = Ocultar o resumo
 chat-show-summary = Mostrar o resumo
 chat-hide-thought = Ocultar o raciocínio
 chat-show-thought = Mostrar o raciocínio
 chat-open-file = Abrir arquivo
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … mais { $count } linha
-   *[other] … mais { $count } linhas
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } linha anterior
-   *[other] … { $count } linhas anteriores
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } tok/s
 chat-speed-detail = { $tokens } tokens em { $seconds } s
@@ -634,10 +621,19 @@ settings-new-language = Novo idioma
 settings-could-not-create-a-language = Não foi possível criar um arquivo de idioma: { $error }
 settings-open-the-languages-folder = Abrir a pasta de idiomas
 settings-appearance = Aparência
+settings-tool-input-max-lines = Linhas de entrada da ferramenta
+settings-tool-output-max-lines = Linhas de saída da ferramenta
+settings-tool-max-lines-about = Máximo de linhas visíveis sem rolar. O restante continua disponível no cartão.
+chat-tool-queued = Na fila
 settings-pi-prompts = Mostrar cartões concluídos de «Pi perguntou»
 settings-pi-prompts-about = As solicitações respondidas ou dispensadas ficam visíveis até você fechar a aba da conversa.
 settings-pi-prompts-off = Não
 settings-pi-prompts-on = Sim
+chat-show-tool-details = Mostrar detalhes
+chat-hide-tool-details = Ocultar detalhes
+chat-tool-proposed-input = Entrada proposta
+chat-tool-result = Resultado
+chat-tool-timeout = Limite de tempo: { $seconds } s
 settings-theme-palette = Paleta do tema
 settings-theme-palette-about = Cores embutidas para a interface e o código.
 settings-theme-mode = Modo do tema

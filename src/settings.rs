@@ -37,6 +37,9 @@ pub const MAX_UI_SCALE: f32 = 2.0;
 pub const DEFAULT_CONTENT_WIDTH: f32 = 820.;
 /// The value of `content_max_width` that removes the limit.
 pub const CONTENT_WIDTH_FULL: &str = "full";
+/// Range and default for the number of visible lines in a tool card viewport.
+pub const MAX_TOOL_VIEWPORT_LINES: u16 = 60;
+const DEFAULT_TOOL_VIEWPORT_LINES: u16 = 16;
 
 const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
 //
@@ -94,6 +97,10 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
   // use the whole width of the window.
   "content_max_width": 820,
 
+  // Maximum visible lines before scrolling within each tool card section (1 to 60).
+  "tool_input_max_lines": 16,
+  "tool_output_max_lines": 16,
+
   // Keep answered or dismissed Pi prompts visible until the chat tab is closed.
   "show_completed_pi_prompts": false,
 
@@ -119,6 +126,8 @@ pub struct Settings {
     pub agent_font_size: f32,
     /// Widest the transcript column gets; `None` is the whole window.
     pub content_max_width: Option<f32>,
+    pub tool_input_max_lines: u16,
+    pub tool_output_max_lines: u16,
     pub show_completed_pi_prompts: bool,
     pub buffer_font_family: SharedString,
     pub buffer_font_size: f32,
@@ -146,6 +155,8 @@ impl Default for Settings {
             ui_font_family: ".SystemUIFont".into(),
             agent_font_size: 14.,
             content_max_width: Some(DEFAULT_CONTENT_WIDTH),
+            tool_input_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
+            tool_output_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
             show_completed_pi_prompts: false,
             buffer_font_family: DEFAULT_BUFFER_FONT.into(),
             buffer_font_size: 12.,
@@ -185,6 +196,12 @@ impl Settings {
                 .map(|size| (size as f32).clamp(MIN_FONT_SIZE, MAX_FONT_SIZE))
                 .unwrap_or(fallback)
         };
+        let tool_lines = |key: &str| {
+            value[key]
+                .as_u64()
+                .map(|lines| lines.clamp(1, u64::from(MAX_TOOL_VIEWPORT_LINES)) as u16)
+                .unwrap_or(DEFAULT_TOOL_VIEWPORT_LINES)
+        };
         Self {
             // Any name: custom themes are looked up when the theme is applied.
             theme: value["theme"]
@@ -205,6 +222,8 @@ impl Settings {
                     .or(defaults.content_max_width),
                 _ => defaults.content_max_width,
             },
+            tool_input_max_lines: tool_lines("tool_input_max_lines"),
+            tool_output_max_lines: tool_lines("tool_output_max_lines"),
             show_completed_pi_prompts: value["show_completed_pi_prompts"]
                 .as_bool()
                 .unwrap_or(defaults.show_completed_pi_prompts),
@@ -1138,6 +1157,17 @@ mod tests {
             MIN_UI_SCALE
         );
         assert_eq!(parse("{}").unwrap().ui_font_scale, 1.);
+    }
+
+    #[test]
+    fn tool_viewport_line_limits_are_independent_and_bounded() {
+        let defaults = parse("{}").unwrap();
+        assert_eq!(defaults.tool_input_max_lines, 16);
+        assert_eq!(defaults.tool_output_max_lines, 16);
+        let settings =
+            parse(r#"{ "tool_input_max_lines": 0, "tool_output_max_lines": 500 }"#).unwrap();
+        assert_eq!(settings.tool_input_max_lines, 1);
+        assert_eq!(settings.tool_output_max_lines, MAX_TOOL_VIEWPORT_LINES);
     }
 
     #[test]

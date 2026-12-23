@@ -48,6 +48,10 @@ impl FileTarget {
         })
     }
 
+    pub(super) fn as_written(&self) -> &str {
+        &self.path
+    }
+
     /// A finished `edit` reports the first line it changed.
     pub(super) fn set_changed_line(&mut self, details: &Value) {
         if let Some(line) = line_number(&details["firstChangedLine"]) {

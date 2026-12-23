@@ -259,7 +259,6 @@ chat-status-working = 作業中…
 chat-model = モデル
 chat-restart-pi = pi を再起動
 chat-steering-message = ステアリングメッセージ
-chat-live-log = ライブログ
 chat-full-log = 全体ログ
 chat-summary-branch = 離れたブランチの要約
 chat-summary-compacted = コンテキストを圧縮しました
@@ -285,21 +284,11 @@ chat-ready = 準備完了
 chat-empty-hint = 下にタスクを書いてください。Enter で pi に送信します。
 chat-provider-error = プロバイダーエラー
 chat-response-interrupted = 応答が中断されました。
-chat-hide-output = 出力を隠す
-chat-show-output = 出力を表示
 chat-hide-summary = 要約を隠す
 chat-show-summary = 要約を表示
 chat-hide-thought = 思考を隠す
 chat-show-thought = 思考を表示
 chat-open-file = ファイルを開く
-# ツール出力の最初の行の下。
-chat-more-lines = { $count ->
-   *[other] … 他 { $count } 行
-}
-# ツール出力の最後の行の上。
-chat-earlier-lines = { $count ->
-   *[other] … 前の { $count } 行
-}
 # 回答の速さ: "48 tok/s"、"1.2k tokens in 25.7 s"。
 chat-speed-rate = { $rate } tok/s
 chat-speed-detail = { $seconds } 秒で { $tokens } トークン
@@ -617,10 +606,19 @@ settings-new-language = 新しい言語
 settings-could-not-create-a-language = 言語ファイルを作成できませんでした: { $error }
 settings-open-the-languages-folder = 言語フォルダーを開く
 settings-appearance = 外観
+settings-tool-input-max-lines = ツール入力の表示行数
+settings-tool-output-max-lines = ツール出力の表示行数
+settings-tool-max-lines-about = スクロールせずに表示する最大行数です。残りはカード内をスクロールすると表示できます。
+chat-tool-queued = 待機中
 settings-pi-prompts = 完了した「Pi からの質問」カードを表示
 settings-pi-prompts-about = 回答済みまたは閉じた質問を、チャットタブを閉じるまで表示します。
 settings-pi-prompts-off = オフ
 settings-pi-prompts-on = オン
+chat-show-tool-details = 詳細を表示
+chat-hide-tool-details = 詳細を非表示
+chat-tool-proposed-input = 提案された入力
+chat-tool-result = 結果
+chat-tool-timeout = タイムアウト: { $seconds } 秒
 settings-theme-palette = テーマパレット
 settings-theme-palette-about = インターフェースとコード用の組み込みの色。
 settings-theme-mode = テーマモード

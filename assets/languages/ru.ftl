@@ -263,7 +263,6 @@ chat-status-working = Работает…
 chat-model = Модель
 chat-restart-pi = Перезапустить pi
 chat-steering-message = Корректирующее сообщение
-chat-live-log = Лог в реальном времени
 chat-full-log = Полный лог
 chat-summary-branch = Сводка ветки, из которой вы ушли
 chat-summary-compacted = Контекст сжат
@@ -289,25 +288,11 @@ chat-ready = Готово
 chat-empty-hint = Опишите задачу ниже. Enter отправит её pi.
 chat-provider-error = Ошибка провайдера
 chat-response-interrupted = Ответ прерван.
-chat-hide-output = Скрыть вывод
-chat-show-output = Показать вывод
 chat-hide-summary = Скрыть сводку
 chat-show-summary = Показать сводку
 chat-hide-thought = Скрыть размышление
 chat-show-thought = Показать размышление
 chat-open-file = Открыть файл
-# Under the first lines of a tool's output.
-chat-more-lines = { $count ->
-    [one] … ещё { $count } строка
-    [few] … ещё { $count } строки
-   *[many] … ещё { $count } строк
-}
-# Above the last lines of a tool's output.
-chat-earlier-lines = { $count ->
-    [one] … { $count } строка выше
-    [few] … { $count } строки выше
-   *[many] … { $count } строк выше
-}
 # How fast an answer was written: "48 tok/s", "1.2k tokens in 25.7 s".
 chat-speed-rate = { $rate } ток/с
 chat-speed-detail = { $tokens } токенов за { $seconds } с
@@ -647,10 +632,19 @@ settings-new-language = Новый язык
 settings-could-not-create-a-language = Не удалось создать файл языка: { $error }
 settings-open-the-languages-folder = Открыть папку языков
 settings-appearance = Оформление
+settings-tool-input-max-lines = Строки входных данных инструмента
+settings-tool-output-max-lines = Строки вывода инструмента
+settings-tool-max-lines-about = Максимальное количество строк, видимых без прокрутки. Остальные доступны в карточке.
+chat-tool-queued = В очереди
 settings-pi-prompts = Показывать завершённые карточки «Pi спросил»
 settings-pi-prompts-about = Запросы, на которые ответили или которые закрыли, видны до закрытия вкладки чата.
 settings-pi-prompts-off = Выкл.
 settings-pi-prompts-on = Вкл.
+chat-show-tool-details = Показать подробности
+chat-hide-tool-details = Скрыть подробности
+chat-tool-proposed-input = Предлагаемые входные данные
+chat-tool-result = Результат
+chat-tool-timeout = Ограничение времени: { $seconds } с
 settings-theme-palette = Палитра темы
 settings-theme-palette-about = Встроенные цвета интерфейса и кода.
 settings-theme-mode = Режим темы

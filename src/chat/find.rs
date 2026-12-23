@@ -329,9 +329,17 @@ fn row_texts(row: &Row) -> Vec<&str> {
         Row::Tool {
             name,
             detail,
-            output,
+            proposed,
+            log,
             ..
-        } => vec![name.as_str(), detail.as_str(), output.as_str()],
+        } => {
+            let mut texts = vec![name.as_str(), detail.as_str()];
+            if !log.has_edit_diff {
+                texts.extend(proposed.as_ref().map(|input| input.text.as_ref()));
+            }
+            texts.push(&log.output.text);
+            texts
+        }
         Row::Notice { text, .. } => vec![text.as_str()],
         Row::Summary { summary, .. } => vec![summary.as_str()],
         Row::Dialog(_) => Vec::new(),
