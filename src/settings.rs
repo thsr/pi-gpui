@@ -97,6 +97,9 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
   // use the whole width of the window.
   "content_max_width": 820,
 
+  // Raise the width limit for your messages by 200 pixels.
+  "wider_user_messages": false,
+
   // Maximum visible lines before scrolling within each tool card section (1 to 60).
   "tool_input_max_lines": 16,
   "tool_output_max_lines": 16,
@@ -126,6 +129,7 @@ pub struct Settings {
     pub agent_font_size: f32,
     /// Widest the transcript column gets; `None` is the whole window.
     pub content_max_width: Option<f32>,
+    pub wider_user_messages: bool,
     pub tool_input_max_lines: u16,
     pub tool_output_max_lines: u16,
     pub show_completed_pi_prompts: bool,
@@ -155,6 +159,7 @@ impl Default for Settings {
             ui_font_family: ".SystemUIFont".into(),
             agent_font_size: 14.,
             content_max_width: Some(DEFAULT_CONTENT_WIDTH),
+            wider_user_messages: false,
             tool_input_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
             tool_output_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
             show_completed_pi_prompts: false,
@@ -222,6 +227,9 @@ impl Settings {
                     .or(defaults.content_max_width),
                 _ => defaults.content_max_width,
             },
+            wider_user_messages: value["wider_user_messages"]
+                .as_bool()
+                .unwrap_or(defaults.wider_user_messages),
             tool_input_max_lines: tool_lines("tool_input_max_lines"),
             tool_output_max_lines: tool_lines("tool_output_max_lines"),
             show_completed_pi_prompts: value["show_completed_pi_prompts"]
@@ -1238,6 +1246,17 @@ mod tests {
             width(r#"{ "content_max_width": "wide" }"#),
             Some(DEFAULT_CONTENT_WIDTH)
         );
+    }
+
+    #[test]
+    fn wider_user_messages_defaults_to_off_and_can_be_toggled() {
+        let wider = |text: &str| parse(text).unwrap().wider_user_messages;
+        assert!(!wider("{}"));
+        assert!(!wider(r#"{ "wider_user_messages": 1 }"#));
+        let enabled = set_top_level_value(DEFAULT_FILE, "wider_user_messages", &json!(true));
+        assert!(wider(&enabled));
+        let disabled = set_top_level_value(&enabled, "wider_user_messages", &json!(false));
+        assert!(!wider(&disabled));
     }
 
     #[test]

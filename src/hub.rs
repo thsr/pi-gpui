@@ -4792,6 +4792,22 @@ impl HubView {
             cx,
         );
 
+        let wider_user_messages_control = segmented(
+            "wider_user_messages",
+            vec![
+                (
+                    json!(false),
+                    t!("settings-wider-user-messages-off"),
+                    !current.wider_user_messages,
+                ),
+                (
+                    json!(true),
+                    t!("settings-wider-user-messages-on"),
+                    current.wider_user_messages,
+                ),
+            ],
+            cx,
+        );
         let completed_prompts_control = segmented(
             "show_completed_pi_prompts",
             vec![
@@ -5243,6 +5259,11 @@ impl HubView {
                         }
                         .into(),
                         width_control,
+                    ))
+                    .child(row(
+                        t!("settings-wider-user-messages").into(),
+                        t!("settings-wider-user-messages-about").into(),
+                        wider_user_messages_control,
                     ))
                     .child(row(
                         t!("settings-tool-input-max-lines").into(),

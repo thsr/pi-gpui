@@ -3818,22 +3818,27 @@ impl ChatView {
         } else {
             px(0.)
         };
+        let settings = crate::settings::Settings::get(cx);
+        let max_width = settings.content_max_width.map(|width| {
+            if settings.wider_user_messages && matches!(row, Row::User { .. }) {
+                width + 100.
+            } else {
+                width
+            }
+        });
         div()
             .id(("row", index))
             .group(ROW_GROUP)
             .w_full()
             .flex()
             .justify_center()
-            .px(row_gutter(crate::settings::Settings::get(cx)))
+            .px(row_gutter(settings))
             .py(px(6.))
             .child(
                 div()
                     .relative()
                     .w_full()
-                    .when_some(
-                        crate::settings::Settings::get(cx).content_max_width,
-                        |this, width| this.max_w(px(width)),
-                    )
+                    .when_some(max_width, |this, width| this.max_w(px(width)))
                     .pt(pill_space)
                     .child(content)
                     .when(has_pill, |this| {
