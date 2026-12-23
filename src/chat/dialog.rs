@@ -42,6 +42,31 @@ pub(super) struct DialogRow {
     pub state: DialogState,
 }
 
+impl DialogRow {
+    pub(super) fn visible(&self, show_completed: bool) -> bool {
+        show_completed || self.state == DialogState::Pending
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hiding_completed_prompts_never_hides_a_pending_question() {
+    for (state, pending) in [
+        (DialogState::Pending, true),
+        (DialogState::Answered("Yes".into()), false),
+        (DialogState::Cancelled, false),
+        (DialogState::Closed, false),
+    ] {
+        let row = DialogRow {
+            title: String::new(),
+            kind: DialogKind::Input,
+            state,
+        };
+        assert_eq!(row.visible(false), pending);
+        assert!(row.visible(true));
+    }
+}
+
 /// The dialog pi is waiting on.
 pub(super) struct PendingDialog {
     id: String,

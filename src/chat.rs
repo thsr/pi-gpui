@@ -3242,6 +3242,11 @@ impl ChatView {
         let Some(row) = self.rows.get(index) else {
             return div().into_any_element();
         };
+        if let Row::Dialog(dialog) = row
+            && !dialog.visible(crate::settings::Settings::get(cx).show_completed_pi_prompts)
+        {
+            return div().into_any_element();
+        }
         let colors = cx.theme().colors.clone();
         let answer = match row {
             Row::Assistant { text, .. } if !text.is_empty() => {

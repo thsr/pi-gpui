@@ -4792,6 +4792,22 @@ impl HubView {
             cx,
         );
 
+        let completed_prompts_control = segmented(
+            "show_completed_pi_prompts",
+            vec![
+                (
+                    json!(false),
+                    t!("settings-pi-prompts-off"),
+                    !current.show_completed_pi_prompts,
+                ),
+                (
+                    json!(true),
+                    t!("settings-pi-prompts-on"),
+                    current.show_completed_pi_prompts,
+                ),
+            ],
+            cx,
+        );
         let scrollbar_control = segmented(
             "scrollbar",
             settings::ScrollbarShow::OPTIONS
@@ -5218,6 +5234,11 @@ impl HubView {
                         }
                         .into(),
                         width_control,
+                    ))
+                    .child(row(
+                        t!("settings-pi-prompts").into(),
+                        t!("settings-pi-prompts-about").into(),
+                        completed_prompts_control,
                     ))
                     .child(row(
                         t!("settings-scrollbar").into(),

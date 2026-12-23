@@ -94,6 +94,9 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
   // use the whole width of the window.
   "content_max_width": 820,
 
+  // Keep answered or dismissed Pi prompts visible until the chat tab is closed.
+  "show_completed_pi_prompts": false,
+
   // Size of the interface, from 0.8 to 2: 1.2 makes its text, icons and
   // rows a fifth bigger. Messages and code keep their own sizes
   // ("agent_font_size", "buffer_font_size").
@@ -116,6 +119,7 @@ pub struct Settings {
     pub agent_font_size: f32,
     /// Widest the transcript column gets; `None` is the whole window.
     pub content_max_width: Option<f32>,
+    pub show_completed_pi_prompts: bool,
     pub buffer_font_family: SharedString,
     pub buffer_font_size: f32,
     /// Multiplier of the interface: its text, icons and the rows and
@@ -142,6 +146,7 @@ impl Default for Settings {
             ui_font_family: ".SystemUIFont".into(),
             agent_font_size: 14.,
             content_max_width: Some(DEFAULT_CONTENT_WIDTH),
+            show_completed_pi_prompts: false,
             buffer_font_family: DEFAULT_BUFFER_FONT.into(),
             buffer_font_size: 12.,
             ui_font_scale: 1.,
@@ -200,6 +205,9 @@ impl Settings {
                     .or(defaults.content_max_width),
                 _ => defaults.content_max_width,
             },
+            show_completed_pi_prompts: value["show_completed_pi_prompts"]
+                .as_bool()
+                .unwrap_or(defaults.show_completed_pi_prompts),
             buffer_font_family: text("buffer_font_family", defaults.buffer_font_family),
             buffer_font_size: size("buffer_font_size", defaults.buffer_font_size),
             ui_font_scale: value["ui_font_scale"]
@@ -1130,6 +1138,21 @@ mod tests {
             MIN_UI_SCALE
         );
         assert_eq!(parse("{}").unwrap().ui_font_scale, 1.);
+    }
+
+    #[test]
+    fn completed_prompts_are_hidden_unless_enabled() {
+        assert!(!parse("{}").unwrap().show_completed_pi_prompts);
+        assert!(
+            parse(r#"{ "show_completed_pi_prompts": true }"#)
+                .unwrap()
+                .show_completed_pi_prompts
+        );
+        assert!(
+            !parse(r#"{ "show_completed_pi_prompts": "yes" }"#)
+                .unwrap()
+                .show_completed_pi_prompts
+        );
     }
 
     #[test]
