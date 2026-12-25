@@ -3539,7 +3539,9 @@ impl ChatView {
                     .as_ref()
                     .map(|call_id| self.render_plugin_view(call_id, name, cx));
                 let plugin_prompt = self.render_plugin_prompt(index, window, cx);
-                let proposed = proposed.as_ref().filter(|_| !log.has_edit_diff);
+                let has_log_input = proposed.is_some() && !log.has_edit_diff;
+                let successful_read = name == "read" && *status == ToolStatus::Done;
+                let proposed = proposed.as_ref().filter(|_| has_log_input && !successful_read);
                 let has_output = !log.output.text.is_empty() || !images.is_empty();
                 let has_details = proposed.is_some() || has_output;
                 let running = *status == ToolStatus::Running;
@@ -3551,7 +3553,7 @@ impl ChatView {
                     (false, _, Some(ms)) => Some(format_duration(ms)),
                     _ => None,
                 };
-                let log_button = (active || proposed.is_some() || has_output || log.file.is_some())
+                let log_button = (active || has_log_input || has_output || log.file.is_some())
                     .then(|| {
                         IconButton::new(("tool-log", index), IconName::Terminal)
                             .size(ButtonSize::Compact)
