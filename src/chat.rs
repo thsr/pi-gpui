@@ -1,6 +1,7 @@
 //! One pi session: transcript, composer and its own `pi --mode rpc` process.
 
 mod dialog;
+mod edit_preview;
 mod file_target;
 mod find;
 mod log_viewer;
@@ -645,6 +646,8 @@ pub struct ChatView {
     list_state: ListState,
     active_assistant: Option<usize>,
     tool_rows: HashMap<String, usize>,
+    /// Bridge previews arrive before RPC forwards the assistant message containing their calls.
+    pending_edit_previews: HashMap<String, String>,
     next_request_id: u64,
     composer: Entity<TextInput>,
     focus_handle: FocusHandle,
@@ -850,6 +853,7 @@ impl ChatView {
             list_state: ListState::new(0, ListAlignment::Bottom, px(LIST_OVERDRAW)).measure_all(),
             active_assistant: None,
             tool_rows: HashMap::new(),
+            pending_edit_previews: HashMap::new(),
             next_request_id: 0,
             composer,
             focus_handle,
@@ -1216,6 +1220,7 @@ impl ChatView {
         self.history_recalled = None;
         self.rows.clear();
         self.tool_rows.clear();
+        self.pending_edit_previews.clear();
         self.active_assistant = None;
         self.markdown_cache.clear();
         self.selection
@@ -1583,6 +1588,7 @@ impl ChatView {
                     message,
                     &mut self.rows,
                     &mut self.tool_rows,
+                    std::mem::take(&mut self.pending_edit_previews),
                     self.plugins.read(cx).session_link_rules(),
                 );
             }
@@ -1627,6 +1633,7 @@ impl ChatView {
                         name,
                         file,
                         status,
+                        proposed,
                         images,
                         log,
                         links,
@@ -1646,6 +1653,12 @@ impl ChatView {
                     let text = tool_result_text(name, result);
                     log.has_edit_diff =
                         finished && name == "edit" && tool_result_diff(result).is_some();
+                    if finished
+                        && record["isError"].as_bool() != Some(true)
+                        && let Some(preview) = recorded_edit_preview(name, result)
+                    {
+                        *proposed = Some(preview);
+                    }
                     log.output.replace_live(text, !finished || is_shell(name));
                     if let Some(file) = result["details"]["fullOutputPath"].as_str() {
                         log.file = Some(PathBuf::from(file));
@@ -2482,6 +2495,7 @@ impl ChatView {
         self.rows.clear();
         self.pending_user_messages.clear();
         self.tool_rows.clear();
+        self.pending_edit_previews.clear();
         self.active_assistant = None;
         self.markdown_cache.clear();
         self.selection
@@ -3166,6 +3180,17 @@ impl ChatView {
             }
             "setStatus" if record["statusKey"] == nolo::STATUS_KEY => {
                 self.nolo.update_status(record)
+            }
+            "setStatus" if record["statusKey"] == edit_preview::STATUS_KEY => {
+                if let Some(preview) = record["statusText"]
+                    .as_str()
+                    .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                    && let (Some(call_id), Some(diff)) =
+                        (preview["callId"].as_str(), preview["diff"].as_str())
+                {
+                    self.pending_edit_previews
+                        .insert(call_id.to_owned(), diff.to_owned());
+                }
             }
             // Other statuses, setWidget, setTitle: no UI for them yet.
             _ => {}
@@ -4844,6 +4869,7 @@ fn queue_tool_calls(
     message: &Value,
     rows: &mut Vec<Row>,
     tool_rows: &mut HashMap<String, usize>,
+    mut previews: HashMap<String, String>,
     link_rules: &[SessionLinkRule],
 ) {
     if matches!(message["stopReason"].as_str(), Some("aborted" | "error")) {
@@ -4858,12 +4884,15 @@ fn queue_tool_calls(
         }
         tool_rows.insert(id.to_owned(), rows.len());
         let name = block["name"].as_str().unwrap_or("tool");
-        rows.push(tool_call_row(
-            name,
-            &block["arguments"],
-            ToolStatus::Queued,
-            link_rules,
-        ));
+        let mut row = tool_call_row(name, &block["arguments"], ToolStatus::Queued, link_rules);
+        if name == "edit"
+            && let Some(diff) = previews.remove(id)
+            && let Some(preview) = ToolText::from_edit_diff(&diff)
+            && let Row::Tool { proposed, .. } = &mut row
+        {
+            *proposed = Some(preview);
+        }
+        rows.push(row);
     }
 }
 
@@ -4966,6 +4995,7 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                         name,
                         file,
                         status,
+                        proposed,
                         images,
                         log,
                         links,
@@ -4983,6 +5013,11 @@ fn history_rows(messages: &[Value], link_rules: &[SessionLinkRule]) -> Vec<Row> 
                         file.set_changed_line(&message["details"]);
                     }
                     log.has_edit_diff = name == "edit" && tool_result_diff(message).is_some();
+                    if message["isError"].as_bool() != Some(true)
+                        && let Some(preview) = recorded_edit_preview(name, message)
+                    {
+                        *proposed = Some(preview);
+                    }
                     log.output = ToolText::from_history(tool_result_text(name, message));
                     log.file = message["details"]["fullOutputPath"]
                         .as_str()
@@ -5298,6 +5333,13 @@ fn tool_result_text(name: &str, result: &Value) -> String {
         return format!("{text}\n{diff}");
     }
     text
+}
+
+fn recorded_edit_preview(name: &str, result: &Value) -> Option<ToolText> {
+    if name != "edit" {
+        return None;
+    }
+    ToolText::from_edit_diff(result["details"]["diff"].as_str()?)
 }
 
 fn tool_result_diff(result: &Value) -> Option<&str> {
@@ -5692,7 +5734,7 @@ mod tests {
         ] });
         let mut rows = Vec::new();
         let mut ids = HashMap::new();
-        queue_tool_calls(&msg, &mut rows, &mut ids, &[]);
+        queue_tool_calls(&msg, &mut rows, &mut ids, HashMap::new(), &[]);
         assert_eq!(rows.len(), 2);
         assert!(rows.iter().all(|row| matches!(
             row,
@@ -5770,7 +5812,29 @@ mod tests {
     }
 
     #[test]
-    fn edit_history_retains_proposed_replacements_alongside_the_final_diff() {
+    fn queued_edit_uses_its_bridge_preview_before_execution() {
+        let msg = json!({ "content": [
+            { "type": "toolCall", "id": "first", "name": "edit", "arguments": {
+                "path": "test.txt", "edits": [{ "oldText": "before", "newText": "after" }]
+            } },
+            { "type": "toolCall", "id": "second", "name": "edit", "arguments": {
+                "path": "other.txt", "edits": [{ "oldText": "a", "newText": "b" }]
+            } }
+        ] });
+        let diff = " 1 Context\n-2 before\n+2 after\n 3 Context";
+        let previews = HashMap::from([("first".to_owned(), diff.to_owned())]);
+        let mut rows = Vec::new();
+        queue_tool_calls(&msg, &mut rows, &mut HashMap::new(), previews, &[]);
+        assert!(
+            matches!(&rows[0], Row::Tool { proposed: Some(preview), status: ToolStatus::Queued, .. } if &*preview.text == diff)
+        );
+        assert!(
+            matches!(&rows[1], Row::Tool { proposed: Some(preview), .. } if &*preview.text == "- a\n+ b\n")
+        );
+    }
+
+    #[test]
+    fn edit_history_uses_the_recorded_numbered_diff_in_proposed_input() {
         let rows = history_rows(
             &[
                 json!({ "role": "assistant", "content": [
@@ -5791,7 +5855,7 @@ mod tests {
         else {
             panic!("missing edit input")
         };
-        assert_eq!(&*input.text, "-before\n+after\n");
+        assert_eq!(&*input.text, "-1 before\n+1 after");
         assert_eq!(&*log.output.text, "-1 before\n+1 after");
         assert!(log.has_edit_diff);
     }

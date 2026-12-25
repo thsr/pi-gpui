@@ -4,10 +4,10 @@ use gpui::{DispatchPhase, HitboxBehavior, ScrollWheelEvent, canvas};
 
 use super::*;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum InputSyntax {
     File,
-    Diff,
+    Edit(Arc<[edit_preview::EditHighlight]>),
     Json,
     Shell {
         language: &'static str,
@@ -35,11 +35,28 @@ impl ToolText {
         }
     }
 
+    pub(super) fn from_edit_diff(diff: &str) -> Option<Self> {
+        edit_preview::is_numbered_diff(diff).then(|| Self {
+            text: Arc::from(diff),
+            input_syntax: Some(InputSyntax::Edit(
+                edit_preview::highlights(diff, true).into(),
+            )),
+            ..Self::default()
+        })
+    }
+
     pub(super) fn with_fresh_scroll(&self) -> Self {
         Self {
             text: self.text.clone(),
-            input_syntax: self.input_syntax,
+            input_syntax: self.input_syntax.clone(),
             ..Self::default()
+        }
+    }
+
+    pub(super) fn sync_input(&mut self, source: &Self) {
+        if !Arc::ptr_eq(&self.text, &source.text) {
+            self.text = source.text.clone();
+            self.input_syntax = source.input_syntax.clone();
         }
     }
 
@@ -66,12 +83,12 @@ impl ToolText {
     }
 
     fn spans(&self, tool: &str, detail: &str, colors: &crate::ui::ThemeColors) -> ToolSpans {
-        match self.input_syntax {
+        match self.input_syntax.as_ref() {
             None => tool_output_spans(tool, detail, &self.text, colors),
             Some(InputSyntax::File) => code_spans(&self.text, tool_output_language(detail), colors),
-            Some(InputSyntax::Diff) => tool_output_spans("edit", detail, &self.text, colors),
+            Some(InputSyntax::Edit(highlights)) => edit_preview::spans(highlights, colors),
             Some(InputSyntax::Json) => code_spans(&self.text, Some("json"), colors),
-            Some(InputSyntax::Shell {
+            Some(&InputSyntax::Shell {
                 language,
                 command_start,
             }) => {
@@ -96,7 +113,7 @@ impl ToolText {
         cx: &App,
     ) -> AnyElement {
         let spans = self.spans(tool, detail, &cx.theme().colors);
-        let color = if spans.is_empty() {
+        let color = if spans.is_empty() || matches!(self.input_syntax, Some(InputSyntax::Edit(_))) {
             Color::Muted
         } else {
             Color::Default
@@ -188,7 +205,7 @@ pub(super) fn proposed_input(name: &str, args: &Value) -> Option<ToolText> {
                 },
             )
         }),
-        "edit" => proposed_replacements(args).map(|text| (text, InputSyntax::Diff)),
+        "edit" => proposed_replacements(args),
         _ => None,
     }
     .or_else(|| {
@@ -205,7 +222,7 @@ pub(super) fn proposed_input(name: &str, args: &Value) -> Option<ToolText> {
     })
 }
 
-fn proposed_replacements(args: &Value) -> Option<String> {
+fn proposed_replacements(args: &Value) -> Option<(String, InputSyntax)> {
     let edits = args["edits"]
         .as_array()
         .map(Vec::as_slice)
@@ -217,9 +234,9 @@ fn proposed_replacements(args: &Value) -> Option<String> {
         if !preview.is_empty() {
             preview.push('\n');
         }
-        for (prefix, text) in [('-', old), ('+', new)] {
+        for (marker, text) in [("- ", old), ("+ ", new)] {
             for line in text.split_inclusive('\n') {
-                preview.push(prefix);
+                preview.push_str(marker);
                 preview.push_str(line);
                 if !line.ends_with('\n') {
                     preview.push('\n');
@@ -227,7 +244,8 @@ fn proposed_replacements(args: &Value) -> Option<String> {
             }
         }
     }
-    Some(preview)
+    let highlights = edit_preview::highlights(&preview, false).into();
+    Some((preview, InputSyntax::Edit(highlights)))
 }
 
 #[cfg(test)]
@@ -248,7 +266,7 @@ mod tests {
         ] }),
         )
         .unwrap();
-        assert_eq!(&*edit.text, "-one\n-two\n+three\n\n-four\n+five\n");
+        assert_eq!(&*edit.text, "- one\n- two\n+ three\n\n- four\n+ five\n");
     }
 
     #[test]

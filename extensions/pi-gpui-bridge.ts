@@ -2,7 +2,7 @@
  * Pi GPUI bridge.
  *
  * Pi GPUI loads this file with `pi --mode rpc --extension <path>` for its
- * own pi processes only; nothing is installed. It fills two gaps in pi's RPC
+ * own pi processes only; nothing is installed. It fills gaps in pi's RPC
  * protocol:
  *
  * 1. Moving within the session tree: the app sends
@@ -12,8 +12,16 @@
  *    prompt cache lifetime, whether the provider bills a subscription, and
  *    plan limits from provider response headers. They are published as JSON
  *    through `setStatus("pi-gpui:usage", ...)`, which RPC forwards.
+ * 3. Numbered previews for queued edits, computed by pi without writing the file.
  */
+import { constants } from "node:fs";
+import { open } from "node:fs/promises";
+import { createEditToolDefinition, type EditToolInput } from "@earendil-works/pi-coding-agent";
+
 const STATUS_KEY = "pi-gpui:usage";
+const EDIT_PREVIEW_STATUS_KEY = "pi-gpui:edit-preview";
+const MAX_PREVIEW_BYTES = 100_000;
+const MAX_PREVIEW_FILE_BYTES = 2 * 1024 * 1024;
 
 type PlanLimit = { windowMinutes: number; usedPercent: number; resetsAt?: number };
 
@@ -63,6 +71,21 @@ export default function (pi: any) {
 		} catch {}
 	};
 
+	pi.on("message_end", async (event: any, ctx: any) => {
+		const message = event.message;
+		if (ctx.mode !== "rpc" || message.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error") return;
+		const calls = message.content.filter((block: any) => block.type === "toolCall" && block.name === "edit");
+		if (calls.length === 0 || !pi.getAllTools?.().some((tool: any) => tool.name === "edit" && tool.sourceInfo?.source === "builtin")) return;
+
+		// Capture the original file before execution or approval; failure leaves the snippet preview intact.
+		for (const call of calls) {
+			const diff = await previewEdit(call.id, call.arguments, ctx.cwd, ctx.signal);
+			if (diff && !ctx.signal?.aborted) {
+				ctx.ui.setStatus(EDIT_PREVIEW_STATUS_KEY, JSON.stringify({ callId: call.id, diff }));
+			}
+		}
+	});
+
 	pi.on("session_start", (_event: unknown, ctx: any) => publish(ctx));
 	pi.on("model_select", (_event: unknown, ctx: any) => publish(ctx));
 	pi.on("agent_settled", (_event: unknown, ctx: any) => publish(ctx));
@@ -74,6 +97,39 @@ export default function (pi: any) {
 		limits = { provider, limits: parsed };
 		publish(ctx);
 	});
+}
+
+// Use pi's execution path with no filesystem write, preserving its matching and diff semantics.
+export async function previewEdit(callId: string, args: unknown, cwd: string, signal?: AbortSignal): Promise<string | undefined> {
+	try {
+		if (signal?.aborted || typeof createEditToolDefinition !== "function" || Buffer.byteLength(JSON.stringify(args) ?? "") > MAX_PREVIEW_BYTES) return;
+		const edit = createEditToolDefinition(cwd, {
+			operations: {
+				access: async () => {}, // The read-only open checks that the file is accessible.
+				readFile: readPreviewFile,
+				writeFile: async () => {}, // Never write, even if the replacement validates successfully.
+			},
+		});
+		const cloned = structuredClone(args);
+		const input = (edit.prepareArguments?.(cloned) ?? cloned) as EditToolInput;
+		const diff = (await edit.execute(callId, input, signal, undefined, undefined)).details?.diff;
+		return diff && Buffer.byteLength(diff) <= MAX_PREVIEW_BYTES ? diff : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+async function readPreviewFile(path: string): Promise<Buffer> {
+	const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+	try {
+		const stat = await file.stat();
+		if (!stat.isFile() || stat.size > MAX_PREVIEW_FILE_BYTES) throw new Error("Not a regular preview-sized file");
+		const { buffer, bytesRead } = await file.read({ buffer: Buffer.alloc(stat.size + 1) });
+		if (bytesRead !== stat.size) throw new Error("File changed while reading the edit preview");
+		return buffer.subarray(0, bytesRead);
+	} finally {
+		await file.close();
+	}
 }
 
 function latestAssistantUsage(branch: any[]) {

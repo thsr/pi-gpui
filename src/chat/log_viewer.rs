@@ -153,14 +153,27 @@ impl ChatView {
         self.close_log(window, cx);
     }
 
-    /// Takes the row's latest output, unless the full file is shown.
+    /// Takes the row's latest preview and output unless the full output file is shown.
     fn sync_log_viewer(&mut self, cx: &App) {
         let Some(viewer) = &mut self.log_viewer else {
             return;
         };
-        let Some(Row::Tool { name, log, .. }) = self.rows.get(viewer.row) else {
+        let Some(Row::Tool {
+            name,
+            proposed,
+            log,
+            ..
+        }) = self.rows.get(viewer.row)
+        else {
             return;
         };
+        if let Some(proposed) = proposed {
+            if let Some(input) = &mut viewer.input {
+                input.sync_input(proposed);
+            } else {
+                viewer.input = Some(proposed.with_fresh_scroll());
+            }
+        }
         let output = &log.output.text;
         if viewer.loading || viewer.loaded_file || Arc::ptr_eq(&viewer.result.text, output) {
             return;
