@@ -314,9 +314,18 @@ fn app_menus() -> Vec<Menu> {
                 MenuItem::action(t!("menu-change-model"), chat::ToggleModelPicker),
                 MenuItem::action(t!("menu-toggle-details"), hub::ToggleDetails),
                 MenuItem::separator(),
-                MenuItem::action(t!("menu-bigger-text"), hub::IncreaseTextSize),
-                MenuItem::action(t!("menu-smaller-text"), hub::DecreaseTextSize),
-                MenuItem::action(t!("menu-default-text-size"), hub::ResetTextSize),
+                MenuItem::action(
+                    t!("menu-increase-interface-size"),
+                    hub::ChangeInterfaceSize::Increase,
+                ),
+                MenuItem::action(
+                    t!("menu-decrease-interface-size"),
+                    hub::ChangeInterfaceSize::Decrease,
+                ),
+                MenuItem::action(
+                    t!("menu-reset-interface-size"),
+                    hub::ChangeInterfaceSize::Reset,
+                ),
                 MenuItem::separator(),
                 MenuItem::action(t!("menu-enter-full-screen"), hub::ToggleFullScreen),
             ],

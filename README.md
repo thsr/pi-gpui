@@ -99,7 +99,7 @@ Plugins can draw live views inside tool calls, in any language. [This one](examp
 | `⌘1` … `⌘9` | Switch to the n-th open session tab (hold `⌘` to see numbers) |
 | hold `⌘` | Every project shows its `+` (new session), and a session row deletes in one click; on Windows and Linux hold `Ctrl` |
 | `⌘⇧R` | Reload the open sessions of the project in view (fresh pi: picks up updated pi, extensions, skills and settings). File → Reload All Sessions reloads every project |
-| `⌘+` / `⌘−` / `⌘0` | Bigger, smaller, or default text in the chat (messages and code together); saved in `settings.json`. The size of the rest of the interface is "Interface size" in Settings |
+| `⌘=` / `⌘−` / `⌘0` (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` on Linux and Windows) | Increase, decrease, or reset Interface size to 1.0x. Messages and code keep their own sizes |
 | `⌘B` / `⌘R` | Show or hide the left / right panel |
 | `⌘⇧T` | Session tree |
 | `⌘F` | Find in this session or file tab (`↩` / `⇧↩` next and previous match, `esc` closes) |
@@ -138,7 +138,7 @@ On Linux and Windows `⌘` is `Ctrl` and `⌥` is `Alt`, with one exception: com
 }
 ```
 
-`ui_font_scale` makes the interface bigger or smaller: its text, icons, and the rows and buttons that hold them. Change it with "Interface size" on the Settings page or in this file. Messages and code are not part of it: `agent_font_size` ("Message size") and `buffer_font_size` ("Code size") set their sizes, and `⌘+` / `⌘−` / `⌘0` change those two and leave the interface size as it is.
+`ui_font_scale` makes the interface bigger or smaller: its text, icons, and the rows and buttons that hold them. Change it in this file, with "Interface size" on the Settings page, or with the shortcuts above. The increase and decrease shortcuts use the same steps as the Settings buttons and save the result here. Messages and code keep their own sizes, set by `agent_font_size` ("Message size") and `buffer_font_size` ("Code size").
 
 ### pi setups
 

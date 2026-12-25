@@ -65,10 +65,7 @@ actions!(
         CloseSessionSearch,
         ToggleSearchCase,
         ToggleSearchWord,
-        ToggleSearchRegex,
-        IncreaseTextSize,
-        DecreaseTextSize,
-        ResetTextSize
+        ToggleSearchRegex
     ]
 );
 
@@ -83,6 +80,14 @@ pub(crate) use search::thousands;
 #[action(namespace = hub, no_json)]
 pub struct SelectSession {
     pub index: usize,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, gpui::Action)]
+#[action(namespace = hub, no_json)]
+pub(crate) enum ChangeInterfaceSize {
+    Increase,
+    Decrease,
+    Reset,
 }
 
 const KEY_CONTEXT: &str = "Hub";
@@ -141,22 +146,22 @@ pub fn bind_keys(cx: &mut App) {
         // ⌘+ is ⌘= on most layouts; both work, as in Zed.
         KeyBinding::new(
             &crate::keys::binding("cmd-="),
-            IncreaseTextSize,
+            ChangeInterfaceSize::Increase,
             Some(KEY_CONTEXT),
         ),
         KeyBinding::new(
             &crate::keys::binding("cmd-+"),
-            IncreaseTextSize,
+            ChangeInterfaceSize::Increase,
             Some(KEY_CONTEXT),
         ),
         KeyBinding::new(
             &crate::keys::binding("cmd--"),
-            DecreaseTextSize,
+            ChangeInterfaceSize::Decrease,
             Some(KEY_CONTEXT),
         ),
         KeyBinding::new(
             &crate::keys::binding("cmd-0"),
-            ResetTextSize,
+            ChangeInterfaceSize::Reset,
             Some(KEY_CONTEXT),
         ),
         KeyBinding::new(&crate::keys::binding("cmd-w"), CloseChat, Some(KEY_CONTEXT)),
@@ -861,27 +866,20 @@ impl HubView {
         self.reload_project_sessions(None, window, cx);
     }
 
-    /// ⌘+ / ⌘− make the messages and the code in them a point bigger or
-    /// smaller together, so code keeps its size next to the text; ⌘0 goes
-    /// back to the default sizes. Saved in settings.json like the steppers
-    /// on the Settings page. The interface size (`ui_font_scale`) stays.
-    fn change_text_size(&mut self, step: Option<f32>, cx: &mut Context<Self>) {
-        let current = Settings::get(cx);
-        let defaults = Settings::default();
-        let (text, code) = match step {
-            Some(step) => (
-                (current.agent_font_size + step)
-                    .clamp(settings::MIN_FONT_SIZE, settings::MAX_FONT_SIZE),
-                (current.buffer_font_size + step)
-                    .clamp(settings::MIN_FONT_SIZE, settings::MAX_FONT_SIZE),
-            ),
-            None => (defaults.agent_font_size, defaults.buffer_font_size),
+    fn change_interface_size(
+        &mut self,
+        change: &ChangeInterfaceSize,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = Settings::get(cx).ui_font_scale;
+        let next = match change {
+            ChangeInterfaceSize::Increase => settings::step_ui_scale(current, true),
+            ChangeInterfaceSize::Decrease => settings::step_ui_scale(current, false),
+            ChangeInterfaceSize::Reset => f64::from(Settings::default().ui_font_scale),
         };
-        if text != current.agent_font_size {
-            settings::set(cx, "agent_font_size", json!(text as u64));
-        }
-        if code != Settings::get(cx).buffer_font_size {
-            settings::set(cx, "buffer_font_size", json!(code as u64));
+        if next as f32 != current {
+            settings::set(cx, "ui_font_scale", json!(next));
         }
     }
 
@@ -6561,15 +6559,7 @@ impl Render for HubView {
                 .on_action(cx.listener(Self::toggle_changes))
                 .on_action(cx.listener(Self::reload_sessions))
                 .on_action(cx.listener(Self::reload_all_sessions))
-                .on_action(cx.listener(|this, _: &IncreaseTextSize, _, cx| {
-                    this.change_text_size(Some(1.), cx)
-                }))
-                .on_action(cx.listener(|this, _: &DecreaseTextSize, _, cx| {
-                    this.change_text_size(Some(-1.), cx)
-                }))
-                .on_action(
-                    cx.listener(|this, _: &ResetTextSize, _, cx| this.change_text_size(None, cx)),
-                )
+                .on_action(cx.listener(Self::change_interface_size))
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                     let Some(resizing) = this.resizing else {
                         return;
