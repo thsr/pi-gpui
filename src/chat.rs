@@ -36,7 +36,7 @@ use crate::drafts;
 use crate::jsonl::{JsonlMessage, JsonlProcess};
 use crate::markdown;
 use crate::pi::{self, Installation};
-use crate::plugins::{self, CommandContext, PluginEvent, PluginRegistry};
+use crate::plugins::{self, CommandContext, PluginEvent, PluginRegistry, nolo};
 use crate::selectable::{SelectableText, SelectionEvent, TextSelection};
 use crate::session_links::{self, KnownProjects, LinkSpec, LinkState, SessionLinkRule};
 use crate::sessions;
@@ -118,6 +118,7 @@ const FORK_BUTTON_GAP: f32 = 8.;
 const ROW_GROUP: &str = "chat-row";
 
 pub fn bind_keys(cx: &mut App) {
+    nolo::bind_keys(cx);
     cx.bind_keys([
         KeyBinding::new("up", TranscriptScroll::LineUp, Some(KEY_CONTEXT)),
         KeyBinding::new("down", TranscriptScroll::LineDown, Some(KEY_CONTEXT)),
@@ -629,6 +630,7 @@ pub struct ChatView {
     last_speed: Option<Speed>,
     usage_stats: Option<usage::Stats>,
     usage_extra: Option<usage::Extra>,
+    nolo: nolo::Integration,
     /// Free tokens below which pi compacts, `None` when auto-compaction is off.
     compaction_reserve: Option<u64>,
     usage_open: bool,
@@ -824,6 +826,7 @@ impl ChatView {
             last_speed: None,
             usage_stats: None,
             usage_extra: None,
+            nolo: nolo::Integration::default(),
             compaction_reserve: None,
             usage_open: false,
             usage_closed_at: None,
@@ -1287,6 +1290,24 @@ impl ChatView {
         process.send(command).map(|()| id)
     }
 
+    fn cycle_nolo_mode(&mut self, _: &nolo::CycleMode, _: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_some() || self.forking.is_some() || self.navigating.is_some() {
+            cx.propagate();
+            return;
+        }
+        let Some(command) = self.nolo.cycle_request() else {
+            return;
+        };
+        match self.send(command) {
+            Ok(id) => self.nolo.pending_cycle = Some(id),
+            Err(error) => {
+                self.push_notice(Tone::Error, error);
+                self.sync_list(&[]);
+                cx.notify();
+            }
+        }
+    }
+
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog.is_some() {
             let text = self.composer.read(cx).submit_text();
@@ -1721,8 +1742,9 @@ impl ChatView {
             return;
         }
         let command = record["command"].as_str().unwrap_or("?");
+        let is_nolo_cycle = self.nolo.finish_cycle(record);
         // Only "started" leads to agent_start; anything else ends the wait here.
-        if command == "prompt" {
+        if command == "prompt" && !is_nolo_cycle {
             let disposition = &record["data"]["disposition"];
             if disposition != "started" {
                 self.pending_prompt = false;
@@ -1843,6 +1865,7 @@ impl ChatView {
                 }
             }
             "get_commands" => {
+                self.nolo.update_commands(data);
                 self.slash_commands = slash::builtin();
                 self.slash_commands.extend(slash::from_pi(data));
             }
@@ -3141,6 +3164,9 @@ impl ChatView {
                     self.usage_extra = Some(extra);
                 }
             }
+            "setStatus" if record["statusKey"] == nolo::STATUS_KEY => {
+                self.nolo.update_status(record)
+            }
             // Other statuses, setWidget, setTitle: no UI for them yet.
             _ => {}
         }
@@ -3168,6 +3194,7 @@ impl ChatView {
             text.push('\n');
             text.push_str(stderr_tail);
         }
+        self.nolo = nolo::Integration::default();
         self.connection = Connection::Exited(text.clone());
         self.push_notice(Tone::Error, text);
     }
@@ -4405,6 +4432,9 @@ impl ChatView {
             .px(px(20.))
             .pt(px(2.))
             .pb(px(14.))
+            .when(self.nolo.has_shortcut(), |this| {
+                this.key_context(nolo::COMPOSER_CONTEXT)
+            })
             .child(
                 v_flex()
                     .w_full()
@@ -4478,6 +4508,7 @@ impl ChatView {
                                                     )),
                                             ),
                                     )
+                                    .children(self.nolo.render_status())
                                     .child(actions),
                             ),
                     ),
@@ -4689,6 +4720,7 @@ impl Render for ChatView {
             .on_action(cx.listener(Self::history_up))
             .on_action(cx.listener(Self::history_down))
             .on_action(cx.listener(Self::submit))
+            .on_action(cx.listener(Self::cycle_nolo_mode))
             .on_action(cx.listener(Self::cancel_run))
             .on_action(cx.listener(Self::toggle_model_picker))
             .on_action(cx.listener(Self::copy_selection))

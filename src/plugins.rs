@@ -20,6 +20,7 @@ use gpui::{
 use serde_json::{Value, json};
 
 mod form;
+pub(crate) mod nolo;
 mod settings;
 
 pub use form::{FormAnswer, FormQuestion, PromptForm};
