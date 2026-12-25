@@ -26,9 +26,9 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
     AnyElement, App, AsyncApp, Context, Corner, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Global, KeyBinding, ListAlignment, ListOffset, ListState, MouseButton,
-    Pixels, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, actions, anchored,
-    canvas, deferred, div, list, px,
+    Focusable, FontWeight, Global, KeyBinding, Keystroke, ListAlignment, ListOffset, ListState,
+    MouseButton, Pixels, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window,
+    actions, anchored, canvas, deferred, div, list, px,
 };
 use serde_json::{Value, json};
 
@@ -88,7 +88,7 @@ actions!(
 
 #[derive(Clone, Copy, PartialEq, Debug, gpui::Action)]
 #[action(namespace = chat, no_json)]
-enum TranscriptScroll {
+pub(crate) enum TranscriptScroll {
     LineUp,
     LineDown,
     PageUp,
@@ -1525,6 +1525,14 @@ impl ChatView {
             return;
         }
 
+        self.apply_transcript_scroll(*direction, cx);
+    }
+
+    pub(crate) fn apply_transcript_scroll(
+        &self,
+        direction: TranscriptScroll,
+        cx: &mut Context<Self>,
+    ) {
         let list = &self.list_state;
         let target = direction.target(
             list.scroll_top(),
@@ -4555,6 +4563,21 @@ impl ChatView {
 }
 
 impl TranscriptScroll {
+    pub(crate) fn from_control_keystroke(keystroke: &Keystroke) -> Option<Self> {
+        if !keystroke.modifiers.control || keystroke.modifiers.number_of_modifiers() != 1 {
+            return None;
+        }
+        match keystroke.key.as_str() {
+            "up" => Some(Self::LineUp),
+            "down" => Some(Self::LineDown),
+            "pageup" => Some(Self::PageUp),
+            "pagedown" => Some(Self::PageDown),
+            "home" => Some(Self::Top),
+            "end" => Some(Self::Bottom),
+            _ => None,
+        }
+    }
+
     fn target(self, top: Pixels, overflow: Pixels, page: Pixels, line: Pixels) -> Pixels {
         // GPUI reports the end of the last row, not the top of the viewport, while following.
         let top = top.clamp(px(0.), overflow);
@@ -5533,6 +5556,31 @@ fn step_history_index(current: Option<usize>, len: usize, delta: isize) -> Optio
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn control_scroll_shortcuts_leave_plain_keys_and_other_modifiers_alone() {
+        use TranscriptScroll::*;
+
+        for (key, direction) in [
+            ("up", LineUp),
+            ("down", LineDown),
+            ("pageup", PageUp),
+            ("pagedown", PageDown),
+            ("home", Top),
+            ("end", Bottom),
+        ] {
+            let command = |key: &str| {
+                TranscriptScroll::from_control_keystroke(&Keystroke::parse(key).unwrap())
+            };
+            assert_eq!(command(&format!("ctrl-{key}")), Some(direction));
+            assert_eq!(command(key), None);
+            assert_eq!(command(&format!("ctrl-shift-{key}")), None);
+        }
+        assert_eq!(
+            TranscriptScroll::from_control_keystroke(&Keystroke::parse("ctrl-left").unwrap()),
+            None,
+        );
+    }
+
     #[test]
     fn transcript_keys_scroll_by_line_or_page_and_stop_at_either_end() {
         use TranscriptScroll::*;

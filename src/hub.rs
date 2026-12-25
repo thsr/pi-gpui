@@ -17,7 +17,9 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
-use crate::chat::{ChatEvent, ChatStatus, ChatView, DetailsExpanded, TreePreviewHeight};
+use crate::chat::{
+    ChatEvent, ChatStatus, ChatView, DetailsExpanded, TranscriptScroll, TreePreviewHeight,
+};
 use crate::diff::DiffPanel;
 use crate::dock::{DockSide, Docks, PanelKind};
 use crate::drafts;
@@ -523,6 +525,7 @@ pub struct HubView {
     focus_handle: FocusHandle,
     plugins: Entity<PluginRegistry>,
     _plugin_subscriptions: Vec<Subscription>,
+    _transcript_shortcuts: Subscription,
     _prompt_task: Task<()>,
     _open_task: Task<()>,
     /// The projects whose pi is checked before their open sessions get a
@@ -538,6 +541,19 @@ impl HubView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Ctrl scroll keys belong to the visible transcript, not the focused control.
+        let window_id = window.window_handle().window_id();
+        let hub = cx.weak_entity();
+        let transcript_shortcuts = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle().window_id() == window_id
+                && let Some(direction) = TranscriptScroll::from_control_keystroke(&event.keystroke)
+                && let Some(hub) = hub.upgrade()
+                && let ShownTab::Chat(chat) = hub.read(cx).shown_tab()
+            {
+                chat.update(cx, |chat, cx| chat.apply_transcript_scroll(direction, cx));
+                cx.stop_propagation();
+            }
+        });
         // "theme": "system" follows the system light and dark mode.
         cx.observe_window_appearance(window, |_, window, cx| {
             settings::apply_theme_for(window.appearance(), cx)
@@ -734,6 +750,7 @@ impl HubView {
             focus_handle: cx.focus_handle(),
             plugins,
             _plugin_subscriptions: plugin_subscriptions,
+            _transcript_shortcuts: transcript_shortcuts,
             _prompt_task: Task::ready(()),
             _open_task: Task::ready(()),
             reloading: HashSet::new(),
