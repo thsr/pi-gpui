@@ -20,7 +20,7 @@ use gpui::{
 };
 
 use crate::settings::Settings;
-use crate::text_input::{TextLayout, paragraph_range_at, word_range_at};
+use crate::text_input::{SelectionDrag, SelectionUnit, TextLayout};
 use crate::ui::{ActiveTheme as _, Color, LabelSize};
 
 /// Inline formatting for a byte range of a [`SelectableText`].
@@ -75,6 +75,15 @@ impl SelectionGroup {
     }
 
     pub(crate) fn offset_for_position(&self, position: Point<Pixels>) -> Option<usize> {
+        self.selection_target(position, SelectionUnit::Character)
+            .map(|target| target.start)
+    }
+
+    fn selection_target(
+        &self,
+        position: Point<Pixels>,
+        unit: SelectionUnit,
+    ) -> Option<Range<usize>> {
         let blocks = self.blocks.borrow();
         // Vertical distance takes priority for indented lists and code blocks.
         // Horizontal distance breaks ties between cells in the same table row.
@@ -91,15 +100,16 @@ impl SelectionGroup {
             )
         })?;
         let local = if position.y < block.bounds.top() {
-            0
+            0..0
         } else if position.y >= block.bounds.top() + block.layout.height {
-            block.len
+            block.len..block.len
         } else {
+            let text = &self.text[block.start..block.start + block.len];
             block
                 .layout
-                .offset_for_position(position - block.bounds.origin)
+                .selection_target(position - block.bounds.origin, text, unit)
         };
-        Some(block.start + local)
+        Some(block.start + local.start..block.start + local.end)
     }
 }
 
@@ -116,9 +126,8 @@ pub struct TextSelection {
     group: Option<SharedString>,
     markdown_menu: Option<Point<Pixels>>,
     text: SharedString,
-    anchor: usize,
-    head: usize,
-    dragging: bool,
+    range: Range<usize>,
+    drag: Option<SelectionDrag>,
     /// Receives keyboard focus on selection, so Copy reaches the owning view.
     copy_focus: FocusHandle,
     /// Relative file links resolve against this folder (the session's project).
@@ -154,9 +163,8 @@ impl TextSelection {
             group: None,
             markdown_menu: None,
             text: SharedString::default(),
-            anchor: 0,
-            head: 0,
-            dragging: false,
+            range: 0..0,
+            drag: None,
             copy_focus,
             link_base: None,
             find: None,
@@ -220,11 +228,10 @@ impl TextSelection {
 
     pub fn selected_text(&self) -> Option<String> {
         self.block.as_ref()?;
-        let range = self.range();
-        if range.is_empty() {
+        if self.range.is_empty() {
             return None;
         }
-        self.text.get(range).map(str::to_string)
+        self.text.get(self.range.clone()).map(str::to_string)
     }
 
     /// The selected text when it is on one line, to start a find with (as
@@ -236,11 +243,10 @@ impl TextSelection {
     /// Where the selected text starts: its block and the offset in it. A
     /// click alone selects nothing.
     pub fn selection_start(&self) -> Option<(&SharedString, usize)> {
-        let range = self.range();
-        if range.is_empty() {
+        if self.range.is_empty() {
             return None;
         }
-        Some((self.block.as_ref()?, range.start))
+        Some((self.block.as_ref()?, self.range.start))
     }
 
     pub(crate) fn group_key(&self) -> Option<&str> {
@@ -248,15 +254,14 @@ impl TextSelection {
     }
 
     pub(crate) fn validate_document(&mut self, text: &str, cx: &mut Context<Self>) {
-        if !preserves_prefix(&self.text, text, self.range().end) {
+        if !preserves_prefix(&self.text, text, self.range.end) {
             self.clear(cx);
         }
     }
 
     pub(crate) fn markdown_range(&self, group: &SelectionGroup) -> Option<Range<usize>> {
         let key = self.group.as_ref()?;
-        let range = self.range();
-        (*key == group.key && !range.is_empty()).then_some(range)
+        (*key == group.key && !self.range.is_empty()).then(|| self.range.clone())
     }
 
     pub(crate) fn markdown_menu(&self) -> Option<Point<Pixels>> {
@@ -282,21 +287,19 @@ impl TextSelection {
             self.group = None;
             self.text = SharedString::default();
             self.markdown_menu = None;
-            self.dragging = false;
+            self.drag = None;
             cx.notify();
         }
     }
 
-    fn range(&self) -> Range<usize> {
-        self.anchor.min(self.head)..self.anchor.max(self.head)
-    }
-
     fn range_in(&self, element: &SelectableText) -> Option<Range<usize>> {
         match (&self.group, &element.group) {
-            (Some(key), Some((group, start))) if *key == group.key => {
-                Some(range_in_block(self.range(), *start, element.text.len()))
-            }
-            (None, None) if self.block.as_ref() == Some(&element.key) => Some(self.range()),
+            (Some(key), Some((group, start))) if *key == group.key => Some(range_in_block(
+                self.range.clone(),
+                *start,
+                element.text.len(),
+            )),
+            (None, None) if self.block.as_ref() == Some(&element.key) => Some(self.range.clone()),
             _ => None,
         }
     }
@@ -306,22 +309,19 @@ impl TextSelection {
         element: SharedString,
         text: SharedString,
         group: Option<&(Rc<SelectionGroup>, usize)>,
-        offset: usize,
-        clicks: usize,
+        target: Range<usize>,
+        unit: SelectionUnit,
     ) {
-        let range = match clicks {
-            2 => word_range_at(&text, offset),
-            3.. => paragraph_range_at(&text, offset),
-            _ => offset..offset,
-        };
         let start = group.map_or(0, |(_, start)| *start);
         self.block = Some(element);
         self.group = group.map(|(group, _)| group.key.clone());
         self.markdown_menu = None;
         self.text = group.map_or(text, |(group, _)| group.text.clone());
-        self.anchor = start + range.start;
-        self.head = start + range.end;
-        self.dragging = clicks == 1;
+        self.range = start + target.start..start + target.end;
+        self.drag = Some(SelectionDrag {
+            origin: self.range.clone(),
+            unit,
+        });
     }
 }
 
@@ -824,7 +824,7 @@ impl Element for SelectableText {
         // A hand over links, as in Zed, but not while selecting across them.
         let selecting = {
             let selection = self.selection.read(cx);
-            selection.dragging && !selection.range().is_empty()
+            selection.drag.is_some() && !selection.range.is_empty()
         };
         let over_target = has_targets
             && !selecting
@@ -892,15 +892,10 @@ impl Element for SelectableText {
                     return;
                 }
                 if hitbox.is_hovered(window) {
-                    let offset = layout.offset_for_position(event.position - origin);
+                    let unit = SelectionUnit::from_click_count(event.click_count);
+                    let target = layout.selection_target(event.position - origin, &text, unit);
                     let focus = selection.update(cx, |selection, cx| {
-                        selection.begin(
-                            key.clone(),
-                            text.clone(),
-                            group.as_ref(),
-                            offset,
-                            event.click_count,
-                        );
+                        selection.begin(key.clone(), text.clone(), group.as_ref(), target, unit);
                         cx.notify();
                         selection.copy_focus.clone()
                     });
@@ -921,33 +916,37 @@ impl Element for SelectableText {
             let selection = selection.clone();
             let key = key.clone();
             let group = self.group.clone();
+            let text = self.text.clone();
             move |event: &MouseMoveEvent, phase, _window, cx| {
                 if phase != DispatchPhase::Bubble || event.pressed_button != Some(MouseButton::Left)
                 {
                     return;
                 }
-                let dragging_here = {
-                    let selection = selection.read(cx);
-                    selection.dragging && selection.block.as_ref() == Some(&key)
+                let state = selection.read(cx);
+                let Some(drag) = state
+                    .drag
+                    .as_ref()
+                    .filter(|_| state.block.as_ref() == Some(&key))
+                else {
+                    return;
                 };
-                if dragging_here {
-                    let offset = match &group {
-                        Some((group, _)) => {
-                            let Some(offset) = group.offset_for_position(event.position) else {
-                                return;
-                            };
-                            offset
-                        }
-                        None => layout.offset_for_position(event.position - origin),
-                    };
+                let target = match &group {
+                    Some((group, _)) => {
+                        let Some(target) = group.selection_target(event.position, drag.unit) else {
+                            return;
+                        };
+                        target
+                    }
+                    None => layout.selection_target(event.position - origin, &text, drag.unit),
+                };
+                let range = drag.range_to(&target);
+                if state.range != range {
                     selection.update(cx, |selection, cx| {
-                        if selection.head != offset {
-                            selection.head = offset;
-                            if let Some((group, _)) = &group {
-                                selection.text = group.text.clone();
-                            }
-                            cx.notify();
+                        selection.range = range;
+                        if let Some((group, _)) = &group {
+                            selection.text = group.text.clone();
                         }
+                        cx.notify();
                     });
                 }
             }
@@ -974,12 +973,12 @@ impl Element for SelectableText {
                 return;
             }
             let clicked = selection.update(cx, |selection, _| {
-                let owned = selection.block.as_ref() == Some(&key);
-                let clicked = owned && selection.dragging && selection.range().is_empty();
-                if owned {
-                    selection.dragging = false;
-                }
-                clicked
+                selection.block.as_ref() == Some(&key)
+                    && selection
+                        .drag
+                        .take()
+                        .is_some_and(|drag| drag.unit == SelectionUnit::Character)
+                    && selection.range.is_empty()
             });
             // A click that selected nothing follows a link under the pointer.
             if clicked && has_targets && hitbox.is_hovered(window) {
@@ -1246,8 +1245,9 @@ mod tests {
                 layout: Rc::new(TextLayout::new(Vec::new(), px(height))),
             });
         }
-        assert_eq!(group.offset_for_position(point(px(20.), px(20.))), Some(4));
-        assert_eq!(group.offset_for_position(point(px(120.), px(20.))), Some(5));
+        let target = |x| group.selection_target(point(px(x), px(20.)), SelectionUnit::Character);
+        assert_eq!(target(20.), Some(4..4));
+        assert_eq!(target(120.), Some(5..5));
     }
 
     #[test]
@@ -1263,9 +1263,11 @@ mod tests {
             });
         }
 
-        assert_eq!(group.offset_for_position(point(px(1.), px(13.))), Some(5));
-        assert_eq!(group.offset_for_position(point(px(1.), px(18.))), Some(6));
-        assert_eq!(group.offset_for_position(point(px(1.), px(40.))), Some(12));
+        let target = |y, unit| group.selection_target(point(px(1.), px(y)), unit);
+        assert_eq!(target(13., SelectionUnit::Character), Some(5..5));
+        assert_eq!(target(18., SelectionUnit::Character), Some(6..6));
+        assert_eq!(target(40., SelectionUnit::Character), Some(12..12));
+        assert_eq!(target(21., SelectionUnit::Paragraph), Some(6..12));
     }
 
     #[test]

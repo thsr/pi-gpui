@@ -328,10 +328,64 @@ impl TextLayout {
         Some(self.text_offset(self.line_starts[index] + local))
     }
 
+    pub(crate) fn selection_target(
+        &self,
+        position: Point<Pixels>,
+        text: &str,
+        unit: SelectionUnit,
+    ) -> Range<usize> {
+        let offset = text.floor_char_boundary(self.offset_for_position(position));
+        match unit {
+            SelectionUnit::Character => offset..offset,
+            SelectionUnit::Word => {
+                // Use the glyph under the pointer, not the caret that may sit after it.
+                if let Some(character) = self.character_at_position(position) {
+                    word_range_at(text, character.min(text.len()))
+                } else {
+                    let word = word_range_at(text, offset);
+                    if word.start < offset {
+                        word
+                    } else {
+                        offset..offset
+                    } // A soft wrap can split a word.
+                }
+            }
+            SelectionUnit::Paragraph => paragraph_range_at(text, offset),
+        }
+    }
+
     /// Start and end of the visual (wrapped) row containing `offset`.
     fn visual_row(&self, offset: usize) -> Range<usize> {
         let y = self.position_for_offset(offset).y + self.line_height / 2.;
         self.offset_for_position(point(px(0.), y))..self.offset_for_position(point(Pixels::MAX, y))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SelectionUnit {
+    Character,
+    Word,
+    Paragraph,
+}
+
+impl SelectionUnit {
+    pub(crate) fn from_click_count(clicks: usize) -> Self {
+        match clicks {
+            2 => Self::Word,
+            3.. => Self::Paragraph,
+            _ => Self::Character,
+        }
+    }
+}
+
+pub(crate) struct SelectionDrag {
+    pub(crate) origin: Range<usize>,
+    pub(crate) unit: SelectionUnit,
+}
+
+impl SelectionDrag {
+    pub(crate) fn range_to(&self, target: &Range<usize>) -> Range<usize> {
+        self.origin.start.min(target.start)..self.origin.end.max(target.end)
     }
 }
 
@@ -356,7 +410,7 @@ pub struct TextInput {
     ime_committed_at: Option<Instant>,
     last_layout: Option<TextLayout>,
     last_bounds: Option<Bounds<Pixels>>,
-    is_selecting: bool,
+    selection_drag: Option<SelectionDrag>,
     /// Column kept while moving up and down through lines of different length.
     goal_x: Option<Pixels>,
     undo_stack: Vec<Snapshot>,
@@ -403,7 +457,7 @@ impl TextInput {
             ime_committed_at: None,
             last_layout: None,
             last_bounds: None,
-            is_selecting: false,
+            selection_drag: None,
             goal_x: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -970,20 +1024,12 @@ impl TextInput {
         self.snap_out_of_atomic(target, true)
     }
 
-    fn word_range_at(&self, offset: usize) -> Range<usize> {
-        word_range_at(&self.content, offset)
-    }
-
-    fn paragraph_range_at(&self, offset: usize) -> Range<usize> {
-        paragraph_range_at(&self.content, offset)
-    }
-
     /// Start and end of the visual row; falls back to the hard line before
     /// the first layout.
     fn row_range(&self, offset: usize) -> Range<usize> {
         match &self.last_layout {
             Some(layout) if !self.content.is_empty() => layout.visual_row(offset),
-            _ => self.paragraph_range_at(offset),
+            _ => paragraph_range_at(&self.content, offset),
         }
     }
 
@@ -1294,46 +1340,49 @@ impl TextInput {
         window.show_character_palette();
     }
 
-    fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
+    fn selection_target(&self, position: Point<Pixels>, unit: SelectionUnit) -> Range<usize> {
         match (&self.last_layout, &self.last_bounds) {
             (Some(layout), Some(bounds)) if !self.content.is_empty() => {
-                layout.offset_for_position(position - bounds.origin)
+                layout.selection_target(position - bounds.origin, &self.content, unit)
             }
-            _ => 0,
+            _ => 0..0,
         }
     }
 
     fn on_mouse_down(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let offset = self.index_for_mouse_position(event.position);
+        let unit = SelectionUnit::from_click_count(event.click_count);
+        let target = self.selection_target(event.position, unit);
         self.goal_x = None;
-        match event.click_count {
-            2 => {
-                let word = self.word_range_at(offset);
-                self.select_range(word, false);
-            }
-            3.. => {
-                let paragraph = self.paragraph_range_at(offset);
-                self.select_range(paragraph, false);
-            }
-            _ => {
-                self.is_selecting = true;
-                if event.modifiers.shift {
-                    self.select_to(offset, cx);
-                } else {
-                    self.select_range(offset..offset, false);
-                }
-            }
+        if unit == SelectionUnit::Character && event.modifiers.shift {
+            self.select_to(target.start, cx);
+        } else {
+            self.select_range(target, false);
         }
+        let origin = if unit == SelectionUnit::Character {
+            let anchor = if self.selection_reversed {
+                self.selected_range.end
+            } else {
+                self.selected_range.start
+            };
+            anchor..anchor
+        } else {
+            self.selected_range.clone()
+        };
+        self.selection_drag = Some(SelectionDrag { origin, unit });
         cx.notify();
     }
 
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
-        self.is_selecting = false;
+        self.selection_drag = None;
     }
 
     fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selecting {
-            self.select_to(self.index_for_mouse_position(event.position), cx);
+        if event.pressed_button == Some(MouseButton::Left)
+            && let Some(drag) = &self.selection_drag
+        {
+            let target = self.selection_target(event.position, drag.unit);
+            self.select_range(drag.range_to(&target), target.start < drag.origin.start);
+            cx.notify();
         }
         let hovered = self
             .chip_bounds
@@ -2102,13 +2151,13 @@ fn next_word_end(text: &str, offset: usize) -> usize {
         .map_or(text.len(), |(index, word)| offset + index + word.len())
 }
 
-pub(crate) fn word_range_at(text: &str, offset: usize) -> Range<usize> {
+fn word_range_at(text: &str, offset: usize) -> Range<usize> {
     text.split_word_bound_indices()
         .find(|(index, word)| *index <= offset && offset < index + word.len())
         .map_or(offset..offset, |(index, word)| index..index + word.len())
 }
 
-pub(crate) fn paragraph_range_at(text: &str, offset: usize) -> Range<usize> {
+fn paragraph_range_at(text: &str, offset: usize) -> Range<usize> {
     let start = text[..offset].rfind('\n').map_or(0, |index| index + 1);
     let end = text[offset..]
         .find('\n')
@@ -2164,6 +2213,36 @@ mod tests {
         );
         assert_eq!(previous_word_start(TEXT, 0), 0);
         assert_eq!(next_word_end(TEXT, TEXT.len()), TEXT.len());
+    }
+
+    #[test]
+    fn double_click_drag_extends_by_word_on_either_side_of_the_origin() {
+        let drag = SelectionDrag {
+            origin: word_range_at(TEXT, TEXT.find("größe").unwrap()),
+            unit: SelectionUnit::from_click_count(2),
+        };
+        let selected_at = |offset| &TEXT[drag.range_to(&word_range_at(TEXT, offset))];
+        assert_eq!(drag.unit, SelectionUnit::Word);
+        assert_eq!(selected_at(TEXT.find("bug").unwrap() + 1), "größe bug");
+        assert_eq!(selected_at(1), "fix the größe");
+        assert_eq!(selected_at(drag.origin.start + 1), "größe");
+    }
+
+    #[test]
+    fn triple_click_drag_extends_by_paragraph_and_keeps_the_origin() {
+        let text = "first paragraph\nsecond paragraph\nthird paragraph";
+        let drag = SelectionDrag {
+            origin: paragraph_range_at(text, text.find("second").unwrap()),
+            unit: SelectionUnit::from_click_count(3),
+        };
+        let selected_at = |offset| &text[drag.range_to(&paragraph_range_at(text, offset))];
+        assert_eq!(drag.unit, SelectionUnit::Paragraph);
+        assert_eq!(
+            selected_at(text.find("third").unwrap() + 1),
+            "second paragraph\nthird paragraph"
+        );
+        assert_eq!(selected_at(1), "first paragraph\nsecond paragraph");
+        assert_eq!(selected_at(drag.origin.start + 1), "second paragraph");
     }
 
     #[test]
