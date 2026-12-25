@@ -40,7 +40,7 @@ pub fn is_diff_language(language: Option<&str>) -> bool {
 /// Foreground and optional background tint for one line of a diff.
 ///
 /// Covers standard unified diffs (`+`, `-`, `@@`, `diff --git`, `---`, `+++`)
-/// and pi's line-numbered `edit` diffs (`+42 ...`, `-42 ...`).
+/// using the line marker to distinguish additions, removals and headers.
 pub fn diff_line_style(line: &str, colors: &ThemeColors) -> Option<(Hsla, Option<Hsla>)> {
     let trimmed = line.trim_end_matches(['\r', '\n']);
     if trimmed.is_empty() {
@@ -118,10 +118,9 @@ pub fn highlight_diff(text: &str, colors: &ThemeColors) -> DiffHighlights {
 /// `MAX_DIFF_SNIFF_LINES` lines and `MAX_DIFF_SNIFF_BYTES` bytes, so
 /// multi-megabyte logs stay fast.
 ///
-/// Outside `edit` tools, requires unified diff markers (`diff --git`, a hunk
-/// header, or `---` directly followed by `+++`) so normal shell output with
-/// flags, bullet lists or `--- FAIL` lines is never miscolored.
-pub fn looks_like_diff(text: &str, is_edit_tool: bool) -> bool {
+/// Requires unified diff markers (`diff --git`, a hunk header, or `---` followed by `+++`)
+/// so normal shell output with flags, bullet lists or `--- FAIL` lines is not miscolored.
+pub fn looks_like_diff(text: &str) -> bool {
     let mut end = text.len().min(MAX_DIFF_SNIFF_BYTES);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -135,13 +134,6 @@ pub fn looks_like_diff(text: &str, is_edit_tool: bool) -> bool {
             return true;
         }
         previous_was_old_header = line.starts_with("--- ");
-        if is_edit_tool
-            && !line.starts_with("---")
-            && !line.starts_with("+++")
-            && (line.starts_with('+') || line.starts_with('-'))
-        {
-            return true;
-        }
     }
     false
 }
@@ -356,22 +348,17 @@ mod tests {
         assert!(is_diff_language(Some("diff")));
         assert!(is_diff_language(Some("PATCH")));
         assert!(!is_diff_language(Some("rust")));
-        assert!(looks_like_diff(diff, false));
-        assert!(!looks_like_diff("- bullet one\n- bullet two\n", false));
-        assert!(looks_like_diff(
-            "Successfully edited\n-12 old\n+12 new\n",
-            true
-        ));
+        assert!(looks_like_diff(diff));
+        assert!(!looks_like_diff("- bullet one\n- bullet two\n"));
         // Headers without `diff --git` or a hunk count only as a pair.
-        assert!(looks_like_diff("--- a/x\n+++ b/x\n-old\n+new\n", false));
+        assert!(looks_like_diff("--- a/x\n+++ b/x\n-old\n+new\n"));
         assert!(!looks_like_diff(
-            "--- FAIL: TestMatches (0.02s)\n- bullet\n+++ build ok\n",
-            false
+            "--- FAIL: TestMatches (0.02s)\n- bullet\n+++ build ok\n"
         ));
-        assert!(!looks_like_diff("@@ -not a hunk\n- item\n", false));
+        assert!(!looks_like_diff("@@ -not a hunk\n- item\n"));
         // A diff past the sniffing window is left plain.
         let late = format!("{}diff --git a/x b/x\n", "x\n".repeat(MAX_DIFF_SNIFF_LINES));
-        assert!(!looks_like_diff(&late, false));
+        assert!(!looks_like_diff(&late));
 
         let spans = highlight_diff(diff, &colors);
         assert!(Rc::ptr_eq(&spans, &highlight_diff(diff, &colors)));

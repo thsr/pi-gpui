@@ -19,8 +19,23 @@ const MAX_VIRTUAL_ROW_BYTES: usize = 2_000;
 
 struct LargeLog {
     rows: Arc<[Range<usize>]>,
-    is_diff: bool,
+    diff: Option<LargeLogDiff>,
     list: ListState,
+}
+
+#[derive(Clone)]
+enum LargeLogDiff {
+    Unified,
+    NumberedEdit { lines: Arc<[Range<usize>]> },
+}
+
+fn large_log_diff(text: &str, is_edit: bool) -> Option<LargeLogDiff> {
+    Some(match tool_output_diff(text, is_edit)? {
+        OutputDiff::Unified => LargeLogDiff::Unified,
+        OutputDiff::NumberedEdit => LargeLogDiff::NumberedEdit {
+            lines: edit_diff::line_ranges(text).collect(),
+        },
+    })
 }
 
 pub(super) struct LogViewer {
@@ -93,7 +108,7 @@ impl LogViewer {
             Some(LargeLog {
                 rows,
                 list,
-                is_diff: crate::highlight::looks_like_diff(&text, is_edit),
+                diff: large_log_diff(&text, is_edit),
             })
         } else {
             None
@@ -587,29 +602,36 @@ fn render_large_log(
         SharedString::new(text.clone()),
     ));
     let selection = selection.clone();
-    let is_diff = large.is_diff;
+    let diff = large.diff.clone();
     let lines = list(large.list.clone(), move |index, _, cx| {
         let range = &rows[index];
         let line = &text[range.clone()];
-        let diff_style = is_diff
-            .then(|| crate::highlight::diff_line_style(line, &cx.theme().colors))
-            .flatten();
-        let spans = diff_style
-            .map(|(color, _)| {
-                vec![(
-                    0..line.len(),
-                    crate::selectable::SpanStyle {
-                        color: Some(color),
-                        ..Default::default()
-                    },
-                )]
-            })
-            .unwrap_or_default();
+        let colors = &cx.theme().colors;
+        let (spans, background) = match &diff {
+            Some(LargeLogDiff::NumberedEdit { lines }) => {
+                (edit_diff::row_spans(&text, lines, range, colors), None)
+            }
+            Some(LargeLogDiff::Unified) => crate::highlight::diff_line_style(line, colors)
+                .map(|(color, background)| {
+                    (
+                        vec![(
+                            0..line.len(),
+                            crate::selectable::SpanStyle {
+                                color: Some(color),
+                                ..Default::default()
+                            },
+                        )],
+                        background,
+                    )
+                })
+                .unwrap_or_default(),
+            None => (Vec::new(), None),
+        };
         let (_, line_height) = LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
         div()
             .px(px(8.))
             .min_h(line_height)
-            .when_some(diff_style.and_then(|(_, bg)| bg), |this, bg| this.bg(bg))
+            .when_some(background, |this, bg| this.bg(bg))
             .child(
                 SelectableText::new(
                     SharedString::from(format!("log:{row}:{index}")),
@@ -636,23 +658,14 @@ fn render_large_log(
 
 /// Ranges into the original text so selections can span wrapped chunks, blank lines, and line endings.
 fn virtual_log_rows(text: &str) -> Arc<[Range<usize>]> {
-    let mut start = 0;
     let mut rows = Vec::new();
-    for line in text.split_inclusive('\n') {
-        let end = start
-            + line
-                .strip_suffix('\n')
-                .map(|line| line.strip_suffix('\r').unwrap_or(line))
-                .unwrap_or(line)
-                .len();
-        let next = start + line.len();
+    for Range { mut start, end } in edit_diff::line_ranges(text) {
         while end - start > MAX_VIRTUAL_ROW_BYTES {
             let chunk_end = text.floor_char_boundary(start + MAX_VIRTUAL_ROW_BYTES);
             rows.push(start..chunk_end);
             start = chunk_end;
         }
         rows.push(start..end);
-        start = next;
     }
     rows.into()
 }
@@ -720,6 +733,51 @@ fn open_log_in_editor(file: Option<&Path>, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn virtual_edit_rows_match_the_shared_diff_style_across_chunk_boundaries() {
+        let prefix = "a".repeat(MAX_VIRTUAL_ROW_BYTES - 6);
+        let diff = format!(
+            "Edit completed\r\n 1 Before\r\n-2 {prefix} noir\r\n+2 {prefix} chaud\r\n 3 After"
+        );
+        let colors = crate::ui::Theme::ayu(false).colors;
+        let Some(LargeLogDiff::NumberedEdit { lines }) = large_log_diff(&diff, true) else {
+            panic!("expected a numbered edit diff");
+        };
+        let expected = edit_diff::spans(
+            &edit_diff::highlights(&diff, edit_diff::Format::Numbered),
+            &colors,
+        );
+        let rows = virtual_log_rows(&diff);
+        assert!(rows.len() > lines.len());
+        for row in rows.iter() {
+            let expected: ToolSpans = expected
+                .iter()
+                .filter_map(|(range, style)| {
+                    let start = range.start.max(row.start);
+                    let end = range.end.min(row.end);
+                    (start < end).then(|| (start - row.start..end - row.start, style.clone()))
+                })
+                .collect();
+            assert_eq!(edit_diff::row_spans(&diff, &lines, row, &colors), expected);
+        }
+        let large_diff = format!("{}{diff}", "output\n".repeat(MAX_SHARED_LOG_LINES * 8));
+        assert!(large_diff.len() > MAX_SHARED_LOG_BYTES);
+        let Some(LargeLogDiff::NumberedEdit { lines }) = large_log_diff(&large_diff, true) else {
+            panic!("expected a numbered edit diff after the log text");
+        };
+        assert!(
+            virtual_log_rows(&large_diff)
+                .iter()
+                .rev()
+                .take(rows.len())
+                .any(|row| {
+                    edit_diff::row_spans(&large_diff, &lines, row, &colors)
+                        .iter()
+                        .any(|(_, span)| span.background == Some(colors.success))
+                })
+        );
+    }
 
     #[test]
     fn virtual_rows_select_from_the_original_multiline_document() {

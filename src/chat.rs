@@ -1,7 +1,7 @@
 //! One pi session: transcript, composer and its own `pi --mode rpc` process.
 
 mod dialog;
-mod edit_preview;
+mod edit_diff;
 mod file_target;
 mod find;
 mod log_viewer;
@@ -102,6 +102,7 @@ const MODEL_PICKER_CONTEXT: &str = "ModelPicker";
 const TREE_CONTEXT: &str = "SessionTree";
 const SLASH_CONTEXT: &str = "SlashMenu";
 const HISTORY_CONTEXT: &str = "ComposerHistory";
+const EDIT_PREVIEW_STATUS_KEY: &str = "pi-gpui:edit-preview";
 /// What the message field says while it is empty.
 fn composer_placeholder() -> String {
     t!("chat-message-placeholder")
@@ -3189,7 +3190,7 @@ impl ChatView {
             "setStatus" if record["statusKey"] == nolo::STATUS_KEY => {
                 self.nolo.update_status(record)
             }
-            "setStatus" if record["statusKey"] == edit_preview::STATUS_KEY => {
+            "setStatus" if record["statusKey"] == EDIT_PREVIEW_STATUS_KEY => {
                 if let Some(preview) = record["statusText"]
                     .as_str()
                     .and_then(|text| serde_json::from_str::<Value>(text).ok())
@@ -5414,14 +5415,30 @@ fn tool_output_language(detail: &str) -> Option<&str> {
 
 type ToolSpans = Vec<(std::ops::Range<usize>, crate::selectable::SpanStyle)>;
 
-/// Syntax or diff highlights for a tool result.
+#[derive(PartialEq, Eq)]
+enum OutputDiff {
+    Unified,
+    NumberedEdit,
+}
+
+fn tool_output_diff(text: &str, is_edit: bool) -> Option<OutputDiff> {
+    if crate::highlight::looks_like_diff(text) {
+        Some(OutputDiff::Unified)
+    } else if is_edit && edit_diff::is_numbered_diff(text) {
+        Some(OutputDiff::NumberedEdit)
+    } else {
+        None
+    }
+}
+
+/// Unified diff or source syntax highlights for a tool result.
 fn tool_output_spans(
     name: &str,
     detail: &str,
     output: &str,
     colors: &crate::ui::ThemeColors,
 ) -> ToolSpans {
-    if crate::highlight::looks_like_diff(output, name == "edit") {
+    if crate::highlight::looks_like_diff(output) {
         return crate::highlight::highlight_diff(output, colors)
             .iter()
             .map(|(range, color, background)| {
@@ -5989,8 +6006,9 @@ mod tests {
         );
 
         let colors = crate::ui::Theme::ayu_dark().colors;
-        let diff_spans = tool_output_spans("edit", "src/a.rs", &text, &colors);
-        assert_eq!(diff_spans.len(), 2);
+        let patch = "--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1 +1 @@\n-old\n+new";
+        let diff_spans = tool_output_spans("edit", "src/a.rs", patch, &colors);
+        assert_eq!(diff_spans.len(), 5);
         let code_spans = tool_output_spans("read", "src/a.rs", "fn main() {}\n", &colors);
         assert!(!code_spans.is_empty());
         // `write` answers with a status line, not the file.

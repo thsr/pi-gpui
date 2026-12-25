@@ -1,5 +1,7 @@
 //! Shared scrollable text and highlighting for inline tool cards and the full log viewer.
 
+use std::cell::OnceCell;
+
 use gpui::{DispatchPhase, HitboxBehavior, ScrollWheelEvent, canvas};
 
 use super::*;
@@ -7,7 +9,7 @@ use super::*;
 #[derive(Clone)]
 enum InputSyntax {
     File,
-    Edit(Arc<[edit_preview::EditHighlight]>),
+    Edit(Arc<[edit_diff::EditHighlight]>),
     Json,
     Shell {
         language: &'static str,
@@ -24,6 +26,7 @@ pub(super) enum ToolViewport {
 pub(super) struct ToolText {
     pub text: Arc<str>,
     input_syntax: Option<InputSyntax>,
+    numbered_result: OnceCell<Option<Vec<edit_diff::EditHighlight>>>,
     scroll: ScrollHandle,
 }
 
@@ -36,10 +39,10 @@ impl ToolText {
     }
 
     pub(super) fn from_edit_diff(diff: &str) -> Option<Self> {
-        edit_preview::is_numbered_diff(diff).then(|| Self {
+        edit_diff::is_numbered_diff(diff).then(|| Self {
             text: Arc::from(diff),
             input_syntax: Some(InputSyntax::Edit(
-                edit_preview::highlights(diff, true).into(),
+                edit_diff::highlights(diff, edit_diff::Format::Numbered).into(),
             )),
             ..Self::default()
         })
@@ -80,13 +83,24 @@ impl ToolText {
             self.scroll.scroll_to_bottom();
         }
         self.text = text;
+        self.numbered_result.take();
     }
 
     fn spans(&self, tool: &str, detail: &str, colors: &crate::ui::ThemeColors) -> ToolSpans {
         match self.input_syntax.as_ref() {
-            None => tool_output_spans(tool, detail, &self.text, colors),
+            None => {
+                if tool == "edit"
+                    && let Some(highlights) = self.numbered_result.get_or_init(|| {
+                        (tool_output_diff(&self.text, true) == Some(OutputDiff::NumberedEdit))
+                            .then(|| edit_diff::highlights(&self.text, edit_diff::Format::Numbered))
+                    })
+                {
+                    return edit_diff::spans(highlights, colors);
+                }
+                tool_output_spans(tool, detail, &self.text, colors)
+            }
             Some(InputSyntax::File) => code_spans(&self.text, tool_output_language(detail), colors),
-            Some(InputSyntax::Edit(highlights)) => edit_preview::spans(highlights, colors),
+            Some(InputSyntax::Edit(highlights)) => edit_diff::spans(highlights, colors),
             Some(InputSyntax::Json) => code_spans(&self.text, Some("json"), colors),
             Some(&InputSyntax::Shell {
                 language,
@@ -244,7 +258,7 @@ fn proposed_replacements(args: &Value) -> Option<(String, InputSyntax)> {
             }
         }
     }
-    let highlights = edit_preview::highlights(&preview, false).into();
+    let highlights = edit_diff::highlights(&preview, edit_diff::Format::Snippet).into();
     Some((preview, InputSyntax::Edit(highlights)))
 }
 
@@ -291,6 +305,26 @@ mod tests {
         assert!(spans.iter().all(|(range, _)| range.start >= command_start));
         let stdout = ToolText::from_history("if true; then echo 'hello'; fi".into());
         assert!(stdout.spans("bash", "", &colors).is_empty());
+    }
+
+    #[test]
+    fn numbered_result_and_proposed_input_style_the_same_diff_identically() {
+        let colors = crate::ui::Theme::ayu(false).colors;
+        let diff = " 1 Before\n-2 café noir\n+2 café chaud\n 3 After";
+        let input = ToolText::from_edit_diff(diff).unwrap();
+        let mut result = ToolText::from_history("No edit yet".into());
+        assert!(result.spans("edit", "sample.txt", &colors).is_empty());
+        let status = "Successfully edited sample.txt.\n";
+        result.replace_live(format!("{status}{diff}"), false);
+        let expected: ToolSpans = input
+            .spans("edit", "sample.txt", &colors)
+            .into_iter()
+            .map(|(range, style)| (range.start + status.len()..range.end + status.len(), style))
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(result.spans("edit", "sample.txt", &colors), expected);
+        result.replace_live("File not found".into(), false);
+        assert!(result.spans("edit", "sample.txt", &colors).is_empty());
     }
 
     #[test]
