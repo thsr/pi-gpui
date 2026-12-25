@@ -3552,6 +3552,19 @@ impl ChatView {
                                 this.open_log(index, window, cx)
                             }))
                     });
+                let status_color = match status {
+                    ToolStatus::Queued => Color::Muted,
+                    ToolStatus::Running => Color::Accent,
+                    ToolStatus::Done => Color::Success,
+                    ToolStatus::Failed => Color::Error,
+                };
+                let header_background = if *status == ToolStatus::Queued {
+                    colors.panel_background
+                } else {
+                    colors
+                        .panel_background
+                        .blend(status_color.icon(cx).opacity(0.14))
+                };
                 let status_icon = match status {
                     ToolStatus::Queued => div()
                         .id(("tool-queued", index))
@@ -3559,20 +3572,20 @@ impl ChatView {
                         .child(
                             Icon::new(IconName::Ellipsis)
                                 .size(IconSize::XSmall)
-                                .color(Color::Muted),
+                                .color(status_color),
                         )
                         .into_any_element(),
                     ToolStatus::Running => Spinner::new()
                         .size(IconSize::XSmall)
-                        .color(Color::Accent)
+                        .color(status_color)
                         .into_any_element(),
                     ToolStatus::Done => Icon::new(IconName::Check)
                         .size(IconSize::XSmall)
-                        .color(Color::Success)
+                        .color(status_color)
                         .into_any_element(),
                     ToolStatus::Failed => Icon::new(IconName::Close)
                         .size(IconSize::XSmall)
-                        .color(Color::Error)
+                        .color(status_color)
                         .into_any_element(),
                 };
                 v_flex()
@@ -3586,7 +3599,7 @@ impl ChatView {
                             .h(ui_px(28., cx))
                             .pl(px(8.))
                             .pr(px(4.))
-                            .bg(colors.panel_background)
+                            .bg(header_background)
                             .child(status_icon)
                             .child(
                                 Icon::new(tool_icon(name))
