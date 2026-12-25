@@ -11,8 +11,8 @@ use crate::settings::Settings;
 
 const ROW_HEIGHT: f32 = 28.;
 
-/// How far a nested row sits in from its parent, in a list and in the file
-/// tree: the width of the chevron its parent starts with and 2 px more, so
+/// How far a nested file tree row sits in from its parent: the width of
+/// the chevron its parent starts with and 2 px more, so
 /// the row starts just left of the icon that follows that chevron. The
 /// chevron follows `ui_font_scale` and takes the step with it; a fixed step
 /// would leave the row inside its parent's chevron from about 1.2. It is
@@ -28,7 +28,6 @@ type TooltipBuilder = Box<dyn Fn(&mut Window, &mut App) -> AnyView + 'static>;
 #[derive(IntoElement)]
 pub struct ListItem {
     id: ElementId,
-    indent_level: usize,
     selected: bool,
     start_slot: Option<AnyElement>,
     end_slot: Option<AnyElement>,
@@ -42,7 +41,6 @@ impl ListItem {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            indent_level: 0,
             selected: false,
             start_slot: None,
             end_slot: None,
@@ -51,11 +49,6 @@ impl ListItem {
             on_click: None,
             tooltip: None,
         }
-    }
-
-    pub fn indent_level(mut self, level: usize) -> Self {
-        self.indent_level = level;
-        self
     }
 
     pub fn toggle_state(mut self, selected: bool) -> Self {
@@ -113,7 +106,7 @@ impl RenderOnce for ListItem {
             .gap(px(6.))
             .w_full()
             .h(ui_px(ROW_HEIGHT, cx))
-            .pl(px(6.) + indent_step(Settings::get(cx)) * self.indent_level as f32)
+            .pl(px(6.))
             .pr(px(4.))
             .rounded(px(5.))
             .when(self.selected, |this| this.bg(colors.ghost_element_selected))

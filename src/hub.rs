@@ -475,6 +475,7 @@ pub struct HubView {
     /// ⌘ is held: the tabs show ⌘1…⌘9.
     command_held: bool,
     sidebar_scroll: ScrollHandle,
+    hovered_session_row: Option<ElementId>,
     /// The Settings tab, once opened: it stays in the tab bar, with its
     /// fields and scroll position, until it is closed.
     settings_page: Option<SettingsPage>,
@@ -721,6 +722,7 @@ impl HubView {
             renaming_sessions: HashSet::new(),
             command_held: false,
             sidebar_scroll: ScrollHandle::new(),
+            hovered_session_row: None,
             settings_page: None,
             settings_active: false,
             providers: None,
@@ -3465,24 +3467,19 @@ impl HubView {
                 };
                 rows.push(
                     ListItem::new(("show-hidden", index))
-                        .indent_level(1)
-                        .start_slot(
-                            // As wide as the icon, like a session's marker.
-                            div().w(ui_px(12., cx)).flex().justify_center().child(
-                                Icon::new(if show_hidden {
-                                    IconName::Eye
-                                } else {
-                                    IconName::EyeOff
-                                })
-                                .size(IconSize::XSmall)
-                                .color(Color::Placeholder),
-                            ),
-                        )
-                        .child(
+                        .child(Self::session_row_content(
+                            Icon::new(if show_hidden {
+                                IconName::Eye
+                            } else {
+                                IconName::EyeOff
+                            })
+                            .size(IconSize::XSmall)
+                            .color(Color::Placeholder),
                             Label::new(label)
                                 .size(LabelSize::XSmall)
                                 .color(Color::Placeholder),
-                        )
+                            cx,
+                        ))
                         .on_click(cx.listener({
                             let path = path.clone();
                             move |this, _, _, cx| {
@@ -3497,24 +3494,24 @@ impl HubView {
             }
             if rows.is_empty() {
                 let placeholder = match entry.sessions_state {
-                    SessionsState::Loaded => h_flex().child(
+                    SessionsState::Loaded => Self::session_row_content(
+                        div(),
                         Label::new(t!("hub-no-sessions-yet"))
                             .size(LabelSize::Small)
                             .color(Color::Placeholder),
+                        cx,
                     ),
-                    SessionsState::Loading | SessionsState::NotLoaded => h_flex()
-                        .gap(px(6.))
-                        .child(Spinner::new().size(IconSize::XSmall))
-                        .child(
-                            LoadingLabel::new(t!("hub-loading-sessions")).size(LabelSize::Small),
-                        ),
+                    SessionsState::Loading | SessionsState::NotLoaded => Self::session_row_content(
+                        Spinner::new().size(IconSize::XSmall),
+                        LoadingLabel::new(t!("hub-loading-sessions")).size(LabelSize::Small),
+                        cx,
+                    ),
                 };
                 rows.push(
                     div()
                         .id(("sessions-placeholder", index))
                         .h(ui_px(26., cx))
-                        // As far in as a session row, and 6 px more.
-                        .pl(px(12.) + indent_step(Settings::get(cx)))
+                        .pl(px(6.)) // Match the session row's ListItem padding.
                         .flex()
                         .items_center()
                         .child(placeholder)
@@ -3618,6 +3615,26 @@ impl HubView {
         {
             self.activate(view, cx);
         }
+    }
+
+    fn session_row_content(
+        marker: impl IntoElement,
+        title: impl IntoElement,
+        cx: &App,
+    ) -> gpui::Div {
+        // Reserve exactly one spinner's width so the title never shifts with status.
+        h_flex()
+            .flex_1()
+            .min_w(px(0.))
+            .gap(px(2.))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .w(IconSize::XSmall.pixels(Settings::get(cx)))
+                    .justify_center()
+                    .child(marker),
+            )
+            .child(title)
     }
 
     fn render_session_row(&self, row: SessionRow, cx: &mut Context<Self>) -> AnyElement {
@@ -3772,27 +3789,35 @@ impl HubView {
         };
 
         let item = ListItem::new(row.id.clone())
-            .indent_level(1)
             .toggle_state(is_active)
-            // The marker's column: as wide as the spinner it can hold.
-            .start_slot(
-                div()
-                    .w(ui_px(12., cx))
-                    .flex()
-                    .justify_center()
-                    .child(marker),
-            )
-            .child(title)
+            .child(Self::session_row_content(marker, title, cx))
             .on_click(on_click);
-        item.when_some(row.age.clone(), |item, age| {
-            item.end_slot(
-                Label::new(age)
-                    .size(LabelSize::XSmall)
-                    .color(Color::Placeholder),
-            )
-        })
-        .end_hover_slot(hover_buttons)
-        .into_any_element()
+        let item = if self.hovered_session_row.as_ref() == Some(&row.id) {
+            item.end_slot(hover_buttons)
+        } else {
+            item.when_some(row.age, |item, age| {
+                item.end_slot(
+                    Label::new(age)
+                        .size(LabelSize::XSmall)
+                        .color(Color::Placeholder),
+                )
+            })
+        };
+
+        div()
+            .id(ElementId::Name(format!("session-hover:{}", row.id).into()))
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered {
+                    this.hovered_session_row = Some(row.id.clone());
+                } else if this.hovered_session_row.as_ref() == Some(&row.id) {
+                    this.hovered_session_row = None;
+                } else {
+                    return;
+                }
+                cx.notify();
+            }))
+            .child(item)
+            .into_any_element()
     }
 
     fn render_session_menu(&self, menu: &SessionMenu, cx: &mut Context<Self>) -> AnyElement {
