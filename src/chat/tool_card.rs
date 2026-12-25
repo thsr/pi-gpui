@@ -13,7 +13,7 @@ enum InputSyntax {
     Json,
     Shell {
         language: &'static str,
-        command_start: usize,
+        log_text: Option<Arc<str>>,
     },
 }
 
@@ -86,6 +86,16 @@ impl ToolText {
         self.numbered_result.take();
     }
 
+    pub(super) fn full_log_text(&self) -> &Arc<str> {
+        match &self.input_syntax {
+            Some(InputSyntax::Shell {
+                log_text: Some(text),
+                ..
+            }) => text,
+            _ => &self.text,
+        }
+    }
+
     fn spans(&self, tool: &str, detail: &str, colors: &crate::ui::ThemeColors) -> ToolSpans {
         match self.input_syntax.as_ref() {
             None => {
@@ -102,18 +112,32 @@ impl ToolText {
             Some(InputSyntax::File) => code_spans(&self.text, tool_output_language(detail), colors),
             Some(InputSyntax::Edit(highlights)) => edit_diff::spans(highlights, colors),
             Some(InputSyntax::Json) => code_spans(&self.text, Some("json"), colors),
-            Some(&InputSyntax::Shell {
-                language,
-                command_start,
-            }) => {
-                let mut spans = code_spans(&self.text[command_start..], Some(language), colors);
-                for (range, _) in &mut spans {
-                    range.start += command_start;
-                    range.end += command_start;
-                }
-                spans
+            Some(InputSyntax::Shell { language, .. }) => {
+                code_spans(&self.text, Some(language), colors)
             }
         }
+    }
+
+    fn viewport_content(
+        &self,
+        viewport: &ToolViewport,
+        tool: &str,
+        detail: &str,
+        colors: &crate::ui::ThemeColors,
+    ) -> (&Arc<str>, ToolSpans) {
+        let text = match viewport {
+            ToolViewport::Lines(_) => &self.text,
+            ToolViewport::Log { .. } => self.full_log_text(),
+        };
+        let mut spans = self.spans(tool, detail, colors);
+        let prefix_bytes = text.len() - self.text.len();
+        if prefix_bytes > 0 {
+            for (range, _) in &mut spans {
+                range.start += prefix_bytes;
+                range.end += prefix_bytes;
+            }
+        }
+        (text, spans)
     }
 
     pub(super) fn render(
@@ -126,7 +150,7 @@ impl ToolText {
         selection: &Entity<TextSelection>,
         cx: &App,
     ) -> AnyElement {
-        let spans = self.spans(tool, detail, &cx.theme().colors);
+        let (text, spans) = self.viewport_content(&viewport, tool, detail, &cx.theme().colors);
         let color = if spans.is_empty() || matches!(self.input_syntax, Some(InputSyntax::Edit(_))) {
             Color::Muted
         } else {
@@ -148,7 +172,7 @@ impl ToolText {
             .child(
                 SelectableText::new(
                     SharedString::from(format!("{row}:{section}")),
-                    SharedString::new(self.text.clone()),
+                    SharedString::new(text.clone()),
                     selection,
                 )
                 .spans(spans)
@@ -204,19 +228,16 @@ pub(super) fn proposed_input(name: &str, args: &Value) -> Option<ToolText> {
             .as_str()
             .map(|text| (text.to_owned(), InputSyntax::File)),
         "bash" | "bash (manual)" | "powershell" => args["command"].as_str().map(|command| {
-            let mut text = args["timeout"]
-                .as_u64()
-                .map(|seconds| format!("{}\n\n", t!("chat-tool-timeout", seconds = seconds)))
-                .unwrap_or_default();
-            let command_start = text.len();
-            text.push_str(command);
+            let log_text = args["timeout"].as_u64().map(|seconds| {
+                Arc::from(format!(
+                    "{}\n\n{command}",
+                    t!("chat-tool-timeout", seconds = seconds)
+                ))
+            });
             let language = if name == "powershell" { "ps1" } else { "sh" };
             (
-                text,
-                InputSyntax::Shell {
-                    language,
-                    command_start,
-                },
+                command.to_owned(),
+                InputSyntax::Shell { language, log_text },
             )
         }),
         "edit" => proposed_replacements(args),
@@ -270,8 +291,11 @@ mod tests {
     fn proposals_show_complete_commands_and_replacements() {
         let command = "printf 'first\\n'\nprintf 'last\\n'".repeat(16);
         let bash = proposed_input("bash", &json!({"command": command, "timeout": 9})).unwrap();
-        assert!(bash.text.ends_with(&command));
-        assert!(bash.text.starts_with("Timeout: 9 s"));
+        assert_eq!(&*bash.text, command);
+        assert_eq!(
+            &**bash.full_log_text(),
+            format!("Timeout: 9 s\n\n{command}")
+        );
         let edit = proposed_input(
             "edit",
             &json!({ "edits": [
@@ -299,10 +323,28 @@ mod tests {
             &json!({"command": "if true; then echo 'hello'; fi", "timeout": 9}),
         )
         .unwrap();
-        let command_start = bash.text.find("if true").unwrap();
-        let spans = bash.spans("bash", "", &colors);
-        assert!(!spans.is_empty());
-        assert!(spans.iter().all(|(range, _)| range.start >= command_start));
+        let (inline_text, inline_spans) =
+            bash.viewport_content(&ToolViewport::Lines(10), "bash", "", &colors);
+        let (log_text, log_spans) = bash.viewport_content(
+            &ToolViewport::Log {
+                vertical_padding: px(0.),
+            },
+            "bash",
+            "",
+            &colors,
+        );
+        assert_eq!(&**inline_text, "if true; then echo 'hello'; fi");
+        assert_eq!(
+            &**log_text,
+            "Timeout: 9 s\n\nif true; then echo 'hello'; fi"
+        );
+        assert!(!inline_spans.is_empty());
+        let prefix_bytes = log_text.len() - inline_text.len();
+        let shifted_spans: ToolSpans = inline_spans
+            .into_iter()
+            .map(|(range, style)| (range.start + prefix_bytes..range.end + prefix_bytes, style))
+            .collect();
+        assert_eq!(log_spans, shifted_spans);
         let stdout = ToolText::from_history("if true; then echo 'hello'; fi".into());
         assert!(stdout.spans("bash", "", &colors).is_empty());
     }

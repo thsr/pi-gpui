@@ -294,7 +294,7 @@ impl ChatView {
                 .into_any_element()
         });
         let input = proposed_input
-            .filter(|input| !input.text.is_empty())
+            .filter(|input| !input.full_log_text().is_empty())
             .map(|input| {
                 v_flex()
                     .w_full()
