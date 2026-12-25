@@ -282,7 +282,9 @@ impl ChatView {
         }
         facts.push(t!("log-lines", count = viewer.line_count));
 
-        let has_input = viewer.input.is_some();
+        let successful_edit = name == "edit" && *status == ToolStatus::Done;
+        let proposed_input = viewer.input.as_ref().filter(|_| !successful_edit);
+        let has_input = proposed_input.is_some();
         let input_heading = has_input.then(|| {
             div()
                 .w_full()
@@ -291,9 +293,7 @@ impl ChatView {
                 .child(log_section_label(t!("chat-tool-proposed-input")))
                 .into_any_element()
         });
-        let input = viewer
-            .input
-            .as_ref()
+        let input = proposed_input
             .filter(|input| !input.text.is_empty())
             .map(|input| {
                 v_flex()
@@ -332,14 +332,15 @@ impl ChatView {
             let heading = v_flex()
                 .w_full()
                 .when(has_input, |heading| {
-                    heading
-                        .child(
-                            div()
-                                .pt(px(6.))
-                                .border_b_1()
-                                .border_color(colors.border_variant),
-                        )
-                        .child(log_section_label(t!("chat-tool-result")))
+                    heading.child(
+                        div()
+                            .pt(px(6.))
+                            .border_b_1()
+                            .border_color(colors.border_variant),
+                    )
+                })
+                .when(has_input || successful_edit, |heading| {
+                    heading.child(log_section_label(t!("chat-tool-result")))
                 })
                 .children(note.map(|note| {
                     h_flex()
