@@ -87,7 +87,7 @@ impl ChatView {
             self.focus_prompt = true;
         }
         if !changed.is_empty() {
-            self.sync_list(self.rows.len(), changed);
+            self.sync_list(&changed);
         }
     }
 

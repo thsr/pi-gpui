@@ -118,7 +118,6 @@ impl ChatView {
                 _ => json!("steer"),
             };
         }
-        let previous_len = self.rows.len();
         match self.send(command) {
             Ok(id) => {
                 self.show_submitted_prompt(id.clone(), message.to_owned(), message, queued);
@@ -136,7 +135,7 @@ impl ChatView {
                 reply.finish(&self.plugins, Err(error), cx);
             }
         }
-        self.sync_list(previous_len, Vec::new());
+        self.sync_list(&[]);
         cx.notify();
     }
 

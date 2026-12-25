@@ -25,9 +25,9 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{
     AnyElement, App, AsyncApp, Context, Corner, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, Global, KeyBinding, ListAlignment, ListState, MouseButton, Pixels,
-    ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, actions, anchored,
-    deferred, div, list, px,
+    Focusable, FontWeight, Global, KeyBinding, ListAlignment, ListOffset, ListState, MouseButton,
+    Pixels, ScrollHandle, SharedString, Subscription, Task, WeakEntity, Window, actions, anchored,
+    canvas, deferred, div, list, px,
 };
 use serde_json::{Value, json};
 
@@ -41,8 +41,8 @@ use crate::selectable::{SelectableText, SelectionEvent, TextSelection};
 use crate::session_links::{self, KnownProjects, LinkSpec, LinkState, SessionLinkRule};
 use crate::sessions;
 use crate::text_input::{self, TextInput};
-use crate::ui::AnimationTicker;
 use crate::ui::prelude::*;
+use crate::ui::{AnimationTicker, ScrollSource};
 use file_target::{FileTarget, FoundTarget};
 use tool_card::{ToolText, ToolViewport, proposed_input};
 
@@ -85,6 +85,17 @@ actions!(
     ]
 );
 
+#[derive(Clone, Copy, PartialEq, Debug, gpui::Action)]
+#[action(namespace = chat, no_json)]
+enum TranscriptScroll {
+    LineUp,
+    LineDown,
+    PageUp,
+    PageDown,
+    Top,
+    Bottom,
+}
+
 const KEY_CONTEXT: &str = "Chat";
 const MODEL_PICKER_CONTEXT: &str = "ModelPicker";
 const TREE_CONTEXT: &str = "SessionTree";
@@ -108,6 +119,12 @@ const ROW_GROUP: &str = "chat-row";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
+        KeyBinding::new("up", TranscriptScroll::LineUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("down", TranscriptScroll::LineDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", TranscriptScroll::PageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", TranscriptScroll::PageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", TranscriptScroll::Top, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", TranscriptScroll::Bottom, Some(KEY_CONTEXT)),
         KeyBinding::new("enter", Submit, Some(text_input::KEY_CONTEXT)),
         KeyBinding::new("escape", CancelRun, Some(KEY_CONTEXT)),
         KeyBinding::new(
@@ -726,19 +743,19 @@ impl ChatView {
                     _ => {}
                 }
             }
-            this.list_state.reset(this.rows.len());
+            remeasure_transcript(&this.list_state);
             cx.notify();
         });
         let appearance_subscriptions = [
             cx.observe_global::<crate::settings::Settings>(|this, cx| {
-                this.list_state.reset(this.rows.len());
+                remeasure_transcript(&this.list_state);
                 if let Some(viewer) = &this.log_viewer {
                     viewer.remeasure();
                 }
                 cx.notify();
             }),
             cx.observe_global::<crate::ui::Theme>(|this, cx| {
-                this.list_state.reset(this.rows.len());
+                remeasure_transcript(&this.list_state);
                 cx.notify();
             }),
             // Another language: the texts that were made once are made again.
@@ -756,7 +773,7 @@ impl ChatView {
                         command.arguments = fresh.arguments.clone();
                     }
                 }
-                this.list_state.reset(this.rows.len());
+                remeasure_transcript(&this.list_state);
                 cx.notify();
             }),
         ];
@@ -827,7 +844,7 @@ impl ChatView {
             picker_closed_at: None,
             running: false,
             rows: Vec::new(),
-            list_state: ListState::new(0, ListAlignment::Bottom, px(LIST_OVERDRAW)),
+            list_state: ListState::new(0, ListAlignment::Bottom, px(LIST_OVERDRAW)).measure_all(),
             active_assistant: None,
             tool_rows: HashMap::new(),
             next_request_id: 0,
@@ -1312,20 +1329,23 @@ impl ChatView {
             command["streamingBehavior"] = json!("steer");
         }
 
-        let previous_len = self.rows.len();
         match self.send(command) {
             Ok(id) => {
                 self.show_submitted_prompt(id, kept, message, steering);
                 self.history_index = None;
                 self.history_recalled = None;
                 self.composer.update(cx, |composer, cx| composer.clear(cx));
-                // Sending is an explicit "show me the latest": re-enter follow mode.
-                self.list_state.reset(self.rows.len());
+                // Sending rejoins the bottom without discarding the measured history.
+                self.sync_list(&[]);
+                self.list_state.scroll_to(ListOffset {
+                    item_ix: self.rows.len(),
+                    offset_in_item: px(0.),
+                });
                 cx.emit(ChatEvent::Changed);
             }
             Err(error) => {
                 self.push_notice(Tone::Error, error);
-                self.sync_list(previous_len, Vec::new());
+                self.sync_list(&[]);
             }
         }
         cx.notify();
@@ -1378,15 +1398,13 @@ impl ChatView {
             return;
         }
         if let Err(error) = self.send(json!({ "type": "abort" })) {
-            let previous_len = self.rows.len();
             self.push_notice(Tone::Error, error);
-            self.sync_list(previous_len, Vec::new());
+            self.sync_list(&[]);
             cx.notify();
         }
     }
 
     fn apply_batch(&mut self, batch: Vec<JsonlMessage>, cx: &mut Context<Self>) {
-        let previous_len = self.rows.len();
         let summary_before = (self.is_running(), self.title(), self.session_file.clone());
         let mut changed = Vec::new();
         let mut settled = false;
@@ -1425,7 +1443,9 @@ impl ChatView {
             self.list_state.reset(self.rows.len());
             self.apply_reveal();
         } else {
-            self.sync_list(previous_len, changed);
+            changed.sort_unstable();
+            changed.dedup();
+            self.sync_list(&changed);
         }
         if summary_before != (self.is_running(), self.title(), self.session_file.clone()) {
             cx.emit(ChatEvent::Changed);
@@ -1439,22 +1459,61 @@ impl ChatView {
     /// Tells the list which rows need re-measuring: changed existing rows are
     /// replaced one-for-one, new rows are appended. Never resets the list, so
     /// the reader's scroll position survives streaming.
-    fn sync_list(&mut self, previous_len: usize, mut changed: Vec<usize>) {
-        changed.sort_unstable();
-        changed.dedup();
-        for index in changed.into_iter().filter(|index| *index < previous_len) {
-            self.list_state.splice(index..index + 1, 1);
+    fn sync_list(&self, changed: &[usize]) {
+        let list = &self.list_state;
+        let previous_len = list.item_count();
+        if !changed.is_empty() {
+            with_transcript_anchor(list, || {
+                for &index in changed.iter().filter(|&&index| index < previous_len) {
+                    list.splice(index..index + 1, 1);
+                }
+            });
         }
         if self.rows.len() > previous_len {
-            self.list_state
-                .splice(previous_len..previous_len, self.rows.len() - previous_len);
+            list.splice(previous_len..previous_len, self.rows.len() - previous_len);
         }
+    }
+
+    fn scroll_transcript(
+        &mut self,
+        direction: &TranscriptScroll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let transcript_focused = self.focus_handle.is_focused(window);
+        let paging_from_composer = matches!(
+            direction,
+            TranscriptScroll::PageUp | TranscriptScroll::PageDown
+        ) && self.composer_focus_handle(cx).is_focused(window)
+            && self.slash_matches(cx).is_empty()
+            && self.mention_matches(cx).is_empty()
+            && !self.mention_loading_visible(cx);
+        if !(transcript_focused || paging_from_composer)
+            || self.dialog.is_some()
+            || self.tree.is_some()
+            || self.model_picker.is_some()
+            || self.log_viewer.is_some()
+            || self.selection.read(cx).markdown_menu().is_some()
+        {
+            cx.propagate();
+            return;
+        }
+
+        let list = &self.list_state;
+        let target = direction.target(
+            list.scroll_top(),
+            list.overflow(),
+            list.viewport_bounds().size.height,
+            px(crate::settings::Settings::get(cx).agent_line_height()),
+        );
+        list.set_scroll_top(target);
+        cx.notify();
     }
 
     fn apply_record(&mut self, record: &Value, changed: &mut Vec<usize>, cx: &mut Context<Self>) {
         let record_type = record["type"].as_str().unwrap_or_default();
         match record_type {
-            "response" => self.apply_response(record, cx),
+            "response" => self.apply_response(record, changed, cx),
             "agent_start" => {
                 self.running = true;
                 self.pending_prompt = false;
@@ -1642,9 +1701,7 @@ impl ChatView {
                             .map_or_else(|| t!("chat-compaction-failed"), str::to_string),
                     )
                 };
-                if let Some(index) = self.finish_summary(state, &record["result"]) {
-                    changed.push(index);
-                }
+                changed.extend(self.finish_summary(state, &record["result"]));
             }
             "extension_error" => self.push_notice(
                 Tone::Error,
@@ -1659,7 +1716,7 @@ impl ChatView {
         }
     }
 
-    fn apply_response(&mut self, record: &Value, cx: &mut Context<Self>) {
+    fn apply_response(&mut self, record: &Value, changed: &mut Vec<usize>, cx: &mut Context<Self>) {
         if self.finish_plugin_call(record, cx) {
             return;
         }
@@ -1699,7 +1756,7 @@ impl ChatView {
                 let error = record["error"]
                     .as_str()
                     .map_or_else(|| t!("chat-unknown-error"), str::to_string);
-                self.finish_summary(SummaryState::Failed(error), &Value::Null);
+                changed.extend(self.finish_summary(SummaryState::Failed(error), &Value::Null));
                 return;
             }
             let error = record["error"]
@@ -1791,13 +1848,11 @@ impl ChatView {
             }
             "get_entries" => {
                 if let Some(jump) = self.jumping.take() {
-                    let previous_len = self.rows.len();
                     match tree::jump_target(data, jump.kind, jump.from_end, &jump.text) {
                         Some(line) => self.navigate_to(&line, false),
                         None => self
                             .push_notice(Tone::Error, t!("chat-go-back-not-in-tree").to_string()),
                     }
-                    self.sync_list(previous_len, Vec::new());
                 }
                 if let Some(view) = &mut self.tree {
                     let (lines, current) = tree::flatten(data);
@@ -1808,7 +1863,7 @@ impl ChatView {
             }
             "compact" => {
                 self.compacting = false;
-                self.finish_summary(SummaryState::Done, data);
+                changed.extend(self.finish_summary(SummaryState::Done, data));
             }
             "set_session_name" => self.send_all([json!({ "type": "get_state" })]),
             "get_session_stats" => {
@@ -2277,7 +2332,6 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let previous_len = self.rows.len();
         match name {
             "compact" => self.start_compaction(arguments),
             "tree" | "fork" => self.open_tree(window, cx),
@@ -2309,7 +2363,7 @@ impl ChatView {
             "export" => self.send_all([json!({ "type": "export_html" })]),
             _ => return false,
         }
-        self.sync_list(previous_len, Vec::new());
+        self.sync_list(&[]);
         true
     }
 
@@ -2318,9 +2372,8 @@ impl ChatView {
         if !self.can_compact() {
             return;
         }
-        let previous_len = self.rows.len();
         self.start_compaction("");
-        self.sync_list(previous_len, Vec::new());
+        self.sync_list(&[]);
         cx.notify();
     }
 
@@ -2389,14 +2442,13 @@ impl ChatView {
             *tokens_before = result["tokensBefore"].as_u64();
             *tokens_after = result["estimatedTokensAfter"].as_u64();
         }
-        self.list_state.splice(index..index + 1, 1);
         Some(index)
     }
 
     fn toggle_summary(&mut self, row: usize, cx: &mut Context<Self>) {
         if let Some(Row::Summary { expanded, .. }) = self.rows.get_mut(row) {
             *expanded = !*expanded;
-            self.list_state.splice(row..row + 1, 1);
+            self.sync_list(&[row]);
             cx.notify();
         }
     }
@@ -2593,9 +2645,8 @@ impl ChatView {
         let Some(line) = self.selected_tree_line() else {
             return;
         };
-        let previous_len = self.rows.len();
         self.navigate_to(&line, summarize);
-        self.sync_list(previous_len, Vec::new());
+        self.sync_list(&[]);
         self.close_tree(window, cx);
     }
 
@@ -2674,9 +2725,8 @@ impl ChatView {
         });
         if let Err(error) = self.send(json!({ "type": "get_entries" })) {
             self.jumping = None;
-            let previous_len = self.rows.len();
             self.push_notice(Tone::Error, error);
-            self.sync_list(previous_len, Vec::new());
+            self.sync_list(&[]);
         }
         cx.notify();
     }
@@ -2692,9 +2742,8 @@ impl ChatView {
         self.forking = Some(Forking::Switching { edit: true });
         if let Err(error) = self.send(json!({ "type": "fork", "entryId": line.id })) {
             self.forking = None;
-            let previous_len = self.rows.len();
             self.push_notice(Tone::Error, error);
-            self.sync_list(previous_len, Vec::new());
+            self.sync_list(&[]);
         }
         self.close_tree(window, cx);
     }
@@ -2751,9 +2800,8 @@ impl ChatView {
         };
         if let Err(error) = self.send(command) {
             self.forking = None;
-            let previous_len = self.rows.len();
             self.push_notice(Tone::Error, error);
-            self.sync_list(previous_len, Vec::new());
+            self.sync_list(&[]);
         }
         cx.notify();
     }
@@ -2831,7 +2879,7 @@ impl ChatView {
         {
             let open = thought_overrides.get(&thought).copied().unwrap_or(default);
             thought_overrides.insert(thought, !open);
-            self.list_state.splice(row..row + 1, 1);
+            self.sync_list(&[row]);
             cx.notify();
         }
     }
@@ -2839,7 +2887,7 @@ impl ChatView {
     fn toggle_tool(&mut self, row: usize, open: bool, cx: &mut Context<Self>) {
         if let Some(Row::Tool { expanded, .. }) = self.rows.get_mut(row) {
             *expanded = Some(!open);
-            self.list_state.splice(row..row + 1, 1);
+            self.sync_list(&[row]);
             cx.notify();
         }
     }
@@ -3242,9 +3290,6 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(find) = &mut self.find {
-            find.drawn.push(index);
-        }
         let Some(row) = self.rows.get(index) else {
             return div().into_any_element();
         };
@@ -3827,6 +3872,13 @@ impl ChatView {
             }
         });
         div()
+            .when(self.find.is_some(), |this| {
+                this.on_children_prepainted(cx.processor(move |this, _, _, _| {
+                    if let Some(find) = &mut this.find {
+                        find.drawn.push(index);
+                    }
+                }))
+            })
             .id(("row", index))
             .group(ROW_GROUP)
             .w_full()
@@ -4433,6 +4485,36 @@ impl ChatView {
     }
 }
 
+impl TranscriptScroll {
+    fn target(self, top: Pixels, overflow: Pixels, page: Pixels, line: Pixels) -> Pixels {
+        // GPUI reports the end of the last row, not the top of the viewport, while following.
+        let top = top.clamp(px(0.), overflow);
+        match self {
+            Self::LineUp => top - line,
+            Self::LineDown => top + line,
+            Self::PageUp => top - page,
+            Self::PageDown => top + page,
+            Self::Top => px(0.),
+            Self::Bottom => overflow,
+        }
+        .clamp(px(0.), overflow)
+    }
+}
+
+fn remeasure_transcript(list: &ListState) {
+    with_transcript_anchor(list, || list.reset(list.item_count()));
+}
+
+/// Invalidate heights without dropping the offset within the top row or leaving bottom-follow mode.
+fn with_transcript_anchor(list: &ListState, invalidate: impl FnOnce()) {
+    let anchor = list.logical_scroll_top();
+    let reading_history = anchor.item_ix < list.item_count();
+    invalidate();
+    if reading_history {
+        list.scroll_to(anchor);
+    }
+}
+
 impl Focusable for ChatView {
     fn focus_handle(&self, _cx: &App) -> FocusHandle {
         self.focus_handle.clone()
@@ -4491,10 +4573,34 @@ impl Render for ChatView {
                 .child(content)
                 .into_any_element()
         } else {
+            let list_state = self.list_state.clone();
             div()
                 .relative()
                 .flex_1()
                 .min_h(px(0.))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, window, _| {
+                        if !window.default_prevented() {
+                            window.focus(&this.focus_handle);
+                        }
+                    }),
+                )
+                // GPUI invalidates all heights on a width change but only measures all rows once per reset.
+                .child(
+                    canvas(
+                        move |bounds, _, _| {
+                            if bounds.size.width != list_state.viewport_bounds().size.width {
+                                list_state.clone().measure_all();
+                            }
+                        },
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
                 .child(
                     list(
                         self.list_state.clone(),
@@ -4552,6 +4658,7 @@ impl Render for ChatView {
             .relative()
             .key_context(key_context.as_str())
             .track_focus(&self.focus_handle)
+            .on_action(cx.listener(Self::scroll_transcript))
             .on_action(cx.listener(Self::dialog_up))
             .on_action(cx.listener(Self::dialog_down))
             .on_action(cx.listener(Self::dialog_confirm))
@@ -5339,6 +5446,61 @@ fn step_history_index(current: Option<usize>, len: usize, delta: isize) -> Optio
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn transcript_keys_scroll_by_line_or_page_and_stop_at_either_end() {
+        use TranscriptScroll::*;
+
+        for (command, top, expected) in [
+            (LineUp, 450., 430.),
+            (LineDown, 450., 470.),
+            (PageUp, 450., 150.),
+            (PageDown, 450., 750.),
+            (PageUp, 100., 0.),
+            (PageDown, 600., 800.),
+            (Top, 450., 0.),
+            (Bottom, 450., 800.),
+            (PageUp, 1100., 500.), // GPUI's bottom-follow offset includes the viewport.
+        ] {
+            assert_eq!(
+                command.target(px(top), px(800.), px(300.), px(20.)),
+                px(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn height_changes_keep_the_reading_position_in_the_same_row() {
+        let list = ListState::new(10, ListAlignment::Bottom, px(LIST_OVERDRAW)).measure_all();
+        let anchor = ListOffset {
+            item_ix: 4,
+            offset_in_item: px(120.),
+        };
+        list.scroll_to(anchor);
+
+        with_transcript_anchor(&list, || {
+            list.splice(2..3, 1);
+            list.splice(4..5, 1);
+        });
+        let after_edits = list.logical_scroll_top();
+        assert_eq!(after_edits.item_ix, anchor.item_ix);
+        assert_eq!(after_edits.offset_in_item, anchor.offset_in_item);
+
+        remeasure_transcript(&list);
+        let after_remeasure = list.logical_scroll_top();
+        assert_eq!(after_remeasure.item_ix, anchor.item_ix);
+        assert_eq!(after_remeasure.offset_in_item, anchor.offset_in_item);
+    }
+
+    #[test]
+    fn height_changes_keep_following_the_bottom() {
+        let list = ListState::new(10, ListAlignment::Bottom, px(LIST_OVERDRAW)).measure_all();
+        assert_eq!(list.logical_scroll_top().item_ix, 10);
+
+        with_transcript_anchor(&list, || list.splice(9..10, 1));
+        remeasure_transcript(&list);
+        list.splice(10..10, 1);
+        assert_eq!(list.logical_scroll_top().item_ix, 11);
+    }
 
     /// At scale 1 the padding is 28 px and the buttons stand at (-26, 0),
     /// or (-26, -8) when there are two, as they always did. At 2 the button

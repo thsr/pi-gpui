@@ -162,7 +162,7 @@ impl ChatView {
                         if this.dialog.as_ref().is_some_and(|d| d.id == dialog_id) {
                             let mut changed = Vec::new();
                             this.close_dialog(DialogState::Closed, &mut changed, cx);
-                            this.sync_list(this.rows.len(), changed);
+                            this.sync_list(&changed);
                             cx.notify();
                         }
                     })
@@ -237,7 +237,7 @@ impl ChatView {
         self.respond_dialog(&id, response);
         let mut changed = Vec::new();
         self.close_dialog(state, &mut changed, cx);
-        self.sync_list(self.rows.len(), changed);
+        self.sync_list(&changed);
         cx.emit(ChatEvent::Changed);
         cx.notify();
     }
@@ -482,7 +482,7 @@ impl ChatView {
             dialog.highlight =
                 (dialog.highlight as isize + delta).rem_euclid(count as isize) as usize;
             let row = dialog.row;
-            self.list_state.splice(row..row + 1, 1);
+            self.sync_list(&[row]);
         }
         cx.notify();
     }

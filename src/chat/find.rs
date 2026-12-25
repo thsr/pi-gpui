@@ -21,7 +21,7 @@ pub(super) struct FindBar {
     any_match: bool,
     /// A step waiting for its row to be drawn.
     pending: Option<Pending>,
-    /// Rows the list laid out in the last frame (`render_row`).
+    /// Rows prepainted in the last frame, not rows measured offscreen.
     pub(super) drawn: Vec<usize>,
     _input_subscription: Subscription,
 }

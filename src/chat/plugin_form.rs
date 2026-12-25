@@ -146,7 +146,7 @@ impl ChatView {
             })
             .copied();
         if let Some(row) = row {
-            self.sync_list(self.rows.len(), vec![row]);
+            self.sync_list(&[row]);
         }
     }
 
