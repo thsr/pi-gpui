@@ -44,8 +44,8 @@ const DEFAULT_TOOL_VIEWPORT_LINES: u16 = 16;
 
 const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
 //
-// This file is the source of truth: the app applies changes as soon as it is
-// saved, and the Settings page (⌘, or Ctrl+,) writes here too.
+// This file is the source of truth. The app applies changes on save unless
+// noted, and the Settings page (⌘, or Ctrl+,) writes here too.
 // Comments and trailing commas are allowed.
 {
   // "system" follows the system light or dark mode with Ayu. Use the name of a
@@ -85,6 +85,9 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
 
   // Base Text size before Interface size is applied (legacy key name).
   "agent_font_size": 14,
+
+  // Make text strokes more pronounced. Requires an app restart.
+  "enhance_text_contrast": false,
 
   // When scrollbars show: "system" (on macOS as set in System Settings, on
   // Windows and Linux always), "always" or "never".
@@ -127,6 +130,7 @@ pub struct Settings {
     pub language: String,
     pub ui_font_family: SharedString,
     pub text_font_size: f32,
+    pub enhance_text_contrast: bool,
     /// Widest the transcript column gets; `None` is the whole window.
     pub content_max_width: Option<f32>,
     pub wider_user_messages: bool,
@@ -156,6 +160,7 @@ impl Default for Settings {
             language: crate::i18n::SYSTEM.to_string(),
             ui_font_family: ".SystemUIFont".into(),
             text_font_size: DEFAULT_TEXT_SIZE,
+            enhance_text_contrast: false,
             content_max_width: Some(DEFAULT_CONTENT_WIDTH),
             wider_user_messages: false,
             tool_input_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
@@ -216,6 +221,9 @@ impl Settings {
             language: text("language", defaults.language.into()).to_string(),
             ui_font_family: text("ui_font_family", defaults.ui_font_family),
             text_font_size: size("agent_font_size", defaults.text_font_size),
+            enhance_text_contrast: value["enhance_text_contrast"]
+                .as_bool()
+                .unwrap_or(defaults.enhance_text_contrast),
             content_max_width: match &value["content_max_width"] {
                 Value::String(text) if text.trim().eq_ignore_ascii_case(CONTENT_WIDTH_FULL) => None,
                 // Narrower than this the composer's controls no longer fit.
@@ -260,6 +268,14 @@ impl Settings {
                 .collect(),
             pi_setups,
             pi_setup_problems,
+        }
+    }
+
+    fn grayscale_text_contrast(&self) -> &'static str {
+        if self.enhance_text_contrast {
+            "2.2"
+        } else {
+            "1.0"
         }
     }
 
@@ -408,6 +424,15 @@ pub fn path() -> PathBuf {
     crate::sessions::app_data_directory()
         .unwrap_or_default()
         .join("settings.json")
+}
+
+/// Read the contrast before GPUI initializes the renderer.
+pub fn startup_text_contrast() -> &'static str {
+    std::fs::read_to_string(path())
+        .ok()
+        .and_then(|text| parse(&text).ok())
+        .unwrap_or_default()
+        .grayscale_text_contrast()
 }
 
 /// JetBrains Mono NL ships inside the app (SIL Open Font License 1.1, see
@@ -1240,6 +1265,17 @@ mod tests {
         assert!(wider(&enabled));
         let disabled = set_top_level_value(&enabled, "wider_user_messages", &json!(false));
         assert!(!wider(&disabled));
+    }
+
+    #[test]
+    fn enhanced_text_contrast_switches_between_renderer_values() {
+        let contrast = |text: &str| parse(text).unwrap().grayscale_text_contrast();
+        assert_eq!(contrast("{}"), "1.0");
+        assert_eq!(contrast(r#"{ "enhance_text_contrast": 2.2 }"#), "1.0");
+        let enabled = set_top_level_value(DEFAULT_FILE, "enhance_text_contrast", &json!(true));
+        assert_eq!(contrast(&enabled), "2.2");
+        let disabled = set_top_level_value(&enabled, "enhance_text_contrast", &json!(false));
+        assert_eq!(contrast(&disabled), "1.0");
     }
 
     #[test]

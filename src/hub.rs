@@ -5304,6 +5304,26 @@ impl HubView {
                         t!("settings-code-size-about").into(),
                         size_stepper("buffer_font_size", current.code_font_size, cx),
                     ))
+                    .child(row(
+                        t!("settings-enhance-text-contrast").into(),
+                        t!("settings-enhance-text-contrast-about").into(),
+                        segmented(
+                            "enhance_text_contrast",
+                            vec![
+                                (
+                                    json!(false),
+                                    t!("settings-enhance-text-contrast-off"),
+                                    !current.enhance_text_contrast,
+                                ),
+                                (
+                                    json!(true),
+                                    t!("settings-enhance-text-contrast-on"),
+                                    current.enhance_text_contrast,
+                                ),
+                            ],
+                            cx,
+                        ),
+                    ))
                     .child(group(t!("settings-updates").into()))
                     .child(row(
                         t!("settings-auto-update").into(),

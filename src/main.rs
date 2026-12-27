@@ -101,6 +101,14 @@ fn main() {
             }
         });
 
+    // SAFETY: Startup is still single-threaded, before the listener and GPUI start.
+    unsafe {
+        std::env::set_var(
+            "ZED_FONTS_GRAYSCALE_ENHANCED_CONTRAST",
+            settings::startup_text_contrast(),
+        );
+    }
+
     // pi-gpui:// links (Info.plist registers the scheme). macOS can deliver
     // them before the window exists, so they wait in a channel.
     let (url_sender, mut url_receiver) = futures::channel::mpsc::unbounded::<Vec<String>>();
