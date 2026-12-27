@@ -19,6 +19,7 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 use crate::selectable::{SelectableText, SelectionGroup, SpanStyle, TextSelection};
 use crate::settings::Settings;
 use crate::ui::prelude::*;
+use crate::ui::typography::TextMetrics;
 
 /// Text plus styled byte ranges (sorted, not overlapping).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -456,7 +457,7 @@ fn heading_level(level: HeadingLevel) -> u8 {
 }
 
 // Spacing from Zed's agent markdown style. Text sizes come from the
-// settings (`agent_font_size`, `buffer_font_*`), with Zed's proportions.
+// shared text and code styles, with Zed's Markdown heading proportions.
 const PARAGRAPH_SPACING: f32 = 8.;
 
 /// Renders parsed markdown. `key` must be unique and stable per message: it
@@ -474,8 +475,6 @@ pub fn render(
     let last = nodes.len().saturating_sub(1);
     let body = v_flex()
         .w_full()
-        .text_size(px(renderer.sizes.body))
-        .line_height(px(renderer.sizes.body_line))
         .children(nodes.iter().enumerate().map(|(index, node)| {
             // The message row has its own spacing: drop the outer margins.
             let edge = Edges {
@@ -494,7 +493,7 @@ pub fn render(
         // Looks like the other context menus in the app.
         let item = h_flex()
             .id("copy-markdown")
-            .h(ui_px(28., cx))
+            .h(ui_text_row(28., cx))
             .px(px(8.))
             .gap(px(8.))
             .rounded(px(5.))
@@ -505,7 +504,7 @@ pub fn render(
                     .size(IconSize::XSmall)
                     .color(Color::Default),
             )
-            .child(Label::new(t!("chat-copy-as-markdown")).size(LabelSize::Small))
+            .child(Label::new(t!("chat-copy-as-markdown")))
             .on_click(move |_, _, cx| {
                 if let Some(markdown) = clipboard::selected_markdown(&nodes, range.clone()) {
                     crate::platform::write_clipboard(cx, markdown);
@@ -574,8 +573,6 @@ pub fn render_node(
     };
     div()
         .w_full()
-        .text_size(px(renderer.sizes.body))
-        .line_height(px(renderer.sizes.body_line))
         .child(renderer.node(&format!("{key}:{index}"), node, edge, window))
         .into_any_element()
 }
@@ -586,34 +583,12 @@ struct Edges {
     last: bool,
 }
 
-/// Font sizes and line heights of rendered markdown, in pixels: the "Message
-/// size" and "Code size" settings and nothing else. The interface scale
-/// (`ui_font_scale`) has no part in them, so the text is given to
-/// `SelectableText` as exact sizes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct TextSizes {
-    body: f32,
-    body_line: f32,
-    code: f32,
-    code_line: f32,
-}
-
-impl TextSizes {
-    fn new(settings: &Settings) -> Self {
-        Self {
-            body: settings.agent_font_size,
-            body_line: settings.agent_line_height(),
-            code: settings.buffer_font_size,
-            code_line: settings.buffer_line_height(),
-        }
-    }
-
-    /// Font size and line height of a heading of `level` 1 to 6: Zed's agent
-    /// heading sizes, 1.15, 1.1, 1.05, 1, 0.95 and 0.875 of the body.
-    fn heading(&self, level: u8) -> (f32, f32) {
-        let factor = [1.15, 1.1, 1.05, 1., 0.95, 0.875][usize::from(level.max(1) - 1).min(5)];
-        let size = self.body * factor;
-        (size, self.body_line.max(size * 1.3))
+/// Zed's Markdown heading proportions for levels 1 to 6, relative to the body.
+fn heading_metrics(body: TextMetrics, level: u8) -> TextMetrics {
+    let factor: f32 = [1.15, 1.1, 1.05, 1., 0.95, 0.875][usize::from(level.clamp(1, 6) - 1)];
+    TextMetrics {
+        font_size: body.font_size * factor,
+        line_height: body.line_height * factor.max(1.),
     }
 }
 
@@ -622,7 +597,7 @@ struct Renderer<'a> {
     /// Lets a selection span the blocks of one message.
     group: Option<Rc<SelectionGroup>>,
     cx: &'a App,
-    sizes: TextSizes,
+    body: TextMetrics,
     code_font: SharedString,
 }
 
@@ -637,7 +612,7 @@ impl<'a> Renderer<'a> {
             selection,
             group,
             cx,
-            sizes: TextSizes::new(settings),
+            body: TextSize::Base.metrics(settings),
             code_font: settings.buffer_font_family.clone(),
         }
     }
@@ -645,9 +620,7 @@ impl<'a> Renderer<'a> {
 
 impl Renderer<'_> {
     fn text(&self, key: String, inline: &Inline) -> SelectableText {
-        SelectableText::new(key, inline.text.clone(), self.selection)
-            .spans(inline.spans.clone())
-            .text_size(px(self.sizes.body), px(self.sizes.body_line))
+        SelectableText::new(key, inline.text.clone(), self.selection).spans(inline.spans.clone())
     }
 
     fn in_group(&self, text: SelectableText) -> SelectableText {
@@ -676,17 +649,12 @@ impl Renderer<'_> {
                 .when(!tight, |this| this.mb(bottom(PARAGRAPH_SPACING)))
                 .child(self.in_group(self.text(key.to_string(), inline)))
                 .into_any_element(),
-            Node::Heading { level, inline } => {
-                let (size, line_height) = self.sizes.heading(*level);
-                div()
-                    .mt(top(if *level == 1 { 16. } else { 24. }))
-                    .mb(bottom(8.))
-                    .child(
-                        self.in_group(self.text(key.to_string(), inline))
-                            .text_size(px(size), px(line_height)),
-                    )
-                    .into_any_element()
-            }
+            Node::Heading { level, inline } => div()
+                .typography(heading_metrics(self.body, *level))
+                .mt(top(if *level == 1 { 16. } else { 24. }))
+                .mb(bottom(8.))
+                .child(self.in_group(self.text(key.to_string(), inline)))
+                .into_any_element(),
             Node::Code { language, text } => self.code_block(key, text, language.as_deref(), edges),
             Node::Rule => div()
                 .mt(top(PARAGRAPH_SPACING))
@@ -806,8 +774,7 @@ impl Renderer<'_> {
                     self.selection,
                 ))
                 .spans(spans)
-                .text_size(px(self.sizes.code), px(self.sizes.code_line))
-                .font_family(self.code_font.clone())
+                .monospace()
                 .no_wrap(),
             );
         // Vertical wheel scrolling must keep moving the transcript.
@@ -849,19 +816,16 @@ impl Renderer<'_> {
             .into_any_element()
     }
 
-    /// Zed's visualization-only checkbox: a 16 px box in a 20 px slot,
-    /// centered on the first text line. Part of the message, so like its
-    /// text it does not follow the interface scale: the check mark is drawn
-    /// at a fixed size instead of as a scaled `Icon`.
+    /// Zed's visualization-only checkbox, centered on the first text line.
     fn checkbox(&self, checked: bool) -> AnyElement {
         let colors = &self.cx.theme().colors;
         div()
-            .h(px(self.sizes.body_line))
+            .h(self.body.line_height)
             .flex()
             .items_center()
             .child(
                 div()
-                    .size(px(16.))
+                    .size(ui_px(16., self.cx).min(self.body.line_height))
                     .m(px(2.))
                     .flex()
                     .flex_none()
@@ -876,7 +840,7 @@ impl Renderer<'_> {
                             gpui::svg()
                                 .path(IconName::Check.path())
                                 .flex_none()
-                                .size(px(12.))
+                                .size(ui_px(12., self.cx).min(self.body.line_height))
                                 .text_color(Color::Accent.icon(self.cx)),
                         )
                     }),
@@ -925,18 +889,18 @@ impl Renderer<'_> {
         let widths: Vec<(Pixels, Pixels)> = (0..columns)
             .map(|column| {
                 // In the wider of the two fonts a cell can use.
-                let word = text_width(longest_word[column], None, self.sizes.body, window).max(
-                    text_width(
+                let body_size = f32::from(self.body.font_size);
+                let word =
+                    text_width(longest_word[column], None, body_size, window).max(text_width(
                         longest_word[column],
                         Some(&self.code_font),
-                        self.sizes.body,
+                        body_size,
                         window,
-                    ),
-                );
+                    ));
                 let natural = natural[column].ceil();
                 (
                     natural + chrome,
-                    narrowest_column(natural, word, self.sizes.body) + chrome,
+                    narrowest_column(natural, word, body_size) + chrome,
                 )
             })
             .collect();
@@ -1157,37 +1121,24 @@ mod tests {
 
     use super::*;
 
-    /// "Message size" and "Code size" alone decide how big a message is: the
-    /// interface scale changes none of its sizes.
     #[test]
-    fn message_and_code_sizes_ignore_the_interface_scale() {
-        let at = |scale: f32| {
-            TextSizes::new(&Settings {
+    fn headings_keep_their_proportions_to_the_scaled_body() {
+        let body = |scale| {
+            TextSize::Base.metrics(&Settings {
                 ui_font_scale: scale,
-                agent_font_size: 15.,
-                buffer_font_size: 13.,
                 ..Settings::default()
             })
         };
-        let sizes = at(1.);
-        assert_eq!(
-            sizes,
-            TextSizes {
-                body: 15.,
-                body_line: 23.,
-                code: 13.,
-                code_line: 21.,
-            }
-        );
-        for scale in [0.8, 1.2, 2.] {
-            assert_eq!(at(scale), sizes);
-            for level in 1..=6 {
-                assert_eq!(at(scale).heading(level), sizes.heading(level));
-            }
+        assert_eq!(heading_metrics(body(1.), 4), body(1.));
+        for (index, ratio) in [1.15, 1.1, 1.05, 1., 0.95, 0.875].into_iter().enumerate() {
+            let level = index as u8 + 1;
+            let heading = heading_metrics(body(2.), level);
+            assert_eq!(heading.font_size, px(28. * ratio));
+            assert_eq!(
+                heading.font_size,
+                heading_metrics(body(1.), level).font_size * 2.
+            );
         }
-        // Headings are sized from the message text.
-        assert_eq!(sizes.heading(1), (15. * 1.15, 23.));
-        assert_eq!(sizes.heading(4), (15., 23.));
     }
 
     fn text_of(node: &Node) -> &str {

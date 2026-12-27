@@ -228,11 +228,10 @@ impl ChatView {
         let empty = input.text().trim().is_empty();
 
         let hint = |keys: &'static str, text: String| {
-            h_flex().gap(px(4.)).child(KeyHint::new(keys)).child(
-                Label::new(text)
-                    .size(LabelSize::XSmall)
-                    .color(Color::Placeholder),
-            )
+            h_flex()
+                .gap(px(4.))
+                .child(KeyHint::new(keys))
+                .child(Label::new(text).color(Color::Placeholder))
         };
         let field_box = h_flex()
             .flex_1()
@@ -299,17 +298,9 @@ impl ChatView {
                 .child(
                     v_flex()
                         .gap(px(2.))
-                        .child(
-                            Label::new(prompt.title.clone())
-                                .size(LabelSize::Small)
-                                .weight(FontWeight::MEDIUM),
-                        )
+                        .child(Label::new(prompt.title.clone()).weight(FontWeight::MEDIUM))
                         .when_some(prompt.description.clone(), |this, description| {
-                            this.child(
-                                Label::new(description)
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Muted),
-                            )
+                            this.child(Label::new(description).color(Color::Muted))
                         }),
                 )
                 .child(
@@ -347,9 +338,7 @@ impl ChatView {
                         .child(hint("Esc", t!("plugin-key-cancel")))
                         .when(prompt.secret, |this| {
                             this.child(
-                                Label::new(t!("plugin-secret-note"))
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Placeholder),
+                                Label::new(t!("plugin-secret-note")).color(Color::Placeholder),
                             )
                         }),
                 )

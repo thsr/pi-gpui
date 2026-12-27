@@ -1,35 +1,8 @@
-//! The interface scale: what the `ui_font_scale` setting makes bigger or
-//! smaller, and who applies it.
+//! Interface geometry scales through `ui_px`; text metrics are resolved in `ui::typography`.
 //!
-//! What scales: interface text, icons, and the fixed heights of the rows and
-//! controls that hold them (buttons, menu items, tabs, the title bar, text
-//! fields), plus the few boxes sized to one icon or glyph, and the offsets
-//! that exist to line something up with one of those: the indent of a
-//! nested row, the branch lines of the session tree, the margin of a search
-//! hit, the room for the fork button beside a message.
-//!
-//! What does not: text sized by "Message size" (`agent_font_size`) or "Code
-//! size" (`buffer_font_size`), which have their own steppers and look the
-//! same at every scale; layout widths (panels, popovers, fields, columns);
-//! other paddings, gaps, borders and pictures.
-//!
-//! Who applies it, so that a size is scaled once and none is forgotten:
-//!
-//! - Sizes in the code are written for scale 1. [`ui_px`] turns one into
-//!   pixels at the user's scale; nothing else multiplies by the scale.
-//! - A shared component scales the sizes it owns. `Label`, `Icon`, `Spinner`,
-//!   `Button`, `IconButton`, `ListItem`, `TextInput` and a `SelectableText`
-//!   given a `LabelSize` take a size by name and come out scaled: callers
-//!   pass no pixels and scale nothing around them.
-//! - A caller that writes an interface size itself (a raw `text_size`, the
-//!   height of a row it builds) writes `ui_px(28., cx)` where it would have
-//!   written `px(28.)`.
-//! - A size in plain pixels is final. `SelectableText::text_size` and the
-//!   size a text inherits from its parent are used as they are: that is how
-//!   message and code text stay out of the scale.
-//!
-//! The test at the end of this file reads the source and fails on a height
-//! or text size that is neither `ui_px` nor listed there with its reason.
+//! Scale icons and their alignment offsets with `ui_px`, and use `ui_text_row`
+//! for rows that must also accommodate changes to Text size. Layout widths,
+//! ordinary padding, borders and pictures do not follow the interface scale.
 
 use gpui::{App, Pixels};
 
@@ -47,7 +20,7 @@ mod tests {
     use std::path::Path;
 
     /// The builder calls that set a height or a text size. `.size(` is also
-    /// the name of builders that take a size by name (`LabelSize::Small`),
+    /// the name of builders that take a size by name (`IconSize::Small`),
     /// so only its calls with pixels in them count.
     const SETTERS: [&str; 6] = [
         ".h(",
@@ -63,133 +36,45 @@ mod tests {
     /// the source with its whitespace collapsed. A call that stands twice in
     /// a file is listed twice, each with its own reason.
     const NOT_UI_PX: &[(&str, &str, &str)] = &[
-        // Scaled, through a value that came from `ui_px`.
-        (
-            "src/ui/label.rs",
-            ".text_size(font_size)",
-            "LabelSize::scaled",
-        ),
-        (
-            "src/ui/label.rs",
-            ".line_height(line_height)",
-            "LabelSize::scaled",
-        ),
         (
             "src/ui/button.rs",
             ".h(height)",
-            "ButtonSize::height; tested in button.rs",
-        ),
-        (
-            "src/text_input.rs",
-            ".line_height(line_height)",
-            "ui_px(LINE_HEIGHT, cx)",
+            "button height from its icon or text metrics",
         ),
         (
             "src/text_input.rs",
             ".max_h(max_height(max_lines, line_height))",
-            "from the scaled line height; tested in text_input.rs",
+            "text field's visible line limit, using the inherited line height",
         ),
         (
             "src/chat/overlays.rs",
             ".h(line_height)",
-            "a tree line: ui_px(TREE_LINE_HEIGHT, cx)",
+            "tree row height, including space for text",
         ),
         (
             "src/chat/overlays.rs",
             ".h(height)",
-            "a branch line: all or half of the tree line",
-        ),
-        // Message text: "Message size", not the interface scale.
-        (
-            "src/chat.rs",
-            ".text_size(px(crate::settings::Settings::get(cx).agent_font_size))",
-            "message size",
-        ),
-        (
-            "src/chat.rs",
-            ".line_height(px(crate::settings::Settings::get(cx).agent_line_height()))",
-            "message size",
+            "a branch line: all or half of the tree row height",
         ),
         (
             "src/markdown.rs",
-            ".text_size(px(renderer.sizes.body))",
-            "message size: a whole message",
-        ),
-        (
-            "src/markdown.rs",
-            ".line_height(px(renderer.sizes.body_line))",
-            "message size: a whole message",
-        ),
-        (
-            "src/markdown.rs",
-            ".text_size(px(renderer.sizes.body))",
-            "message size: one block of a long document",
-        ),
-        (
-            "src/markdown.rs",
-            ".line_height(px(renderer.sizes.body_line))",
-            "message size: one block of a long document",
-        ),
-        (
-            "src/markdown.rs",
-            ".text_size(px(self.sizes.body), px(self.sizes.body_line))",
-            "message size",
-        ),
-        (
-            "src/markdown.rs",
-            ".text_size(px(size), px(line_height))",
-            "a heading: a share of the message size",
-        ),
-        (
-            "src/markdown.rs",
-            ".h(px(self.sizes.body_line))",
-            "a task's checkbox: one line of the message",
-        ),
-        (
-            "src/markdown.rs",
-            ".size(px(16.))",
-            "a task's checkbox, part of the message",
-        ),
-        (
-            "src/markdown.rs",
-            ".size(px(12.))",
-            "the check mark in that checkbox",
+            ".h(self.body.line_height)",
+            "aligns the task checkbox with the first line of text",
         ),
         (
             "src/chat/tool_card.rs",
             ".max_h(line_height * f32::from(max_lines))",
-            "tool viewport: a configurable number of already-scaled text lines",
+            "tool viewport: a configurable number of scaled code lines",
         ),
         (
             "src/chat/log_viewer.rs",
             ".min_h(line_height)",
-            "virtualized log row: an already-scaled text line, including blank lines",
-        ),
-        // Code text: "Code size", not the interface scale.
-        (
-            "src/markdown.rs",
-            ".text_size(px(self.sizes.code), px(self.sizes.code_line))",
-            "code size",
-        ),
-        (
-            "src/file_view.rs",
-            ".text_size(font_size, line_height)",
-            "code size",
-        ),
-        (
-            "src/file_view.rs",
-            ".text_size(font_size)",
-            "code size: the line numbers beside the code",
-        ),
-        (
-            "src/file_view.rs",
-            ".line_height(line_height)",
-            "code size: the line numbers beside the code",
+            "virtualized log row: an already-scaled code line, including blank lines",
         ),
         (
             "src/file_view.rs",
             ".h(deleted_height)",
-            "code size: the mark of deleted lines between two lines of code",
+            "marker between two lines of code",
         ),
         // Pictures: sized by their content.
         (
@@ -280,6 +165,7 @@ mod tests {
             .strip_suffix(')')
             .unwrap_or_default();
         argument.contains("ui_px(")
+            || argument.contains("ui_text_row(")
             || argument.starts_with("relative(")
             || argument == "px(0.)"
             || argument == "px(1.)"
@@ -329,7 +215,7 @@ mod tests {
                 .child(
                     div()
                         .max_h(px(LINE_HEIGHT * max_lines + 18.))
-                        .size(LabelSize::Small)
+                        .size(IconSize::Small)
                         .min_h(px(0.))
                         .h(ui_px(28., cx)),
                 )
@@ -380,16 +266,39 @@ mod tests {
         (surplus(found, listed), surplus(listed, found))
     }
 
-    /// A height or text size in the source is written with `ui_px`, or is in
+    #[test]
+    fn font_metrics_are_applied_only_by_shared_typography() {
+        let local_sizes: Vec<_> = sources()
+            .into_iter()
+            .filter(|(file, _)| file != "src/ui/typography.rs")
+            .flat_map(|(file, text)| {
+                size_calls(&text)
+                    .into_iter()
+                    .filter(|call| {
+                        call.starts_with(".text_size(") || call.starts_with(".line_height(")
+                    })
+                    .map(move |call| format!("{file}: {call}"))
+            })
+            .collect();
+        assert!(
+            local_sizes.is_empty(),
+            "Use the shared typography: {local_sizes:#?}"
+        );
+    }
+
+    /// A height in the source is written with `ui_px`, or is in
     /// `NOT_UI_PX` with the reason it is not, once for each time it stands
     /// there. A new one fails here until it is scaled or its reason is
     /// written down, even when its text repeats a listed call; so does an
     /// entry whose call is gone.
     #[test]
-    fn every_height_and_text_size_scales_or_says_why_not() {
+    fn every_height_scales_or_says_why_not() {
         let found = tally(sources().into_iter().flat_map(|(file, text)| {
             size_calls(&text)
                 .into_iter()
+                .filter(|call| {
+                    !call.starts_with(".text_size(") && !call.starts_with(".line_height(")
+                })
                 .filter(|call| !settled(call))
                 .map(move |call| (file.clone(), call))
         }));
@@ -401,10 +310,8 @@ mod tests {
         let (new, gone) = disagreements(&found, &listed);
         assert!(
             new.is_empty(),
-            "These heights and text sizes do not follow the interface scale: {new:#?}\n\
-             Write each one as ui_px(n, cx) instead of px(n) when it sizes interface text, \
-             an icon, or a row or control that holds them. If it must not scale (message or \
-             code text, a picture, the height limit of a list that scrolls), add it to \
+            "These heights do not follow the interface scale: {new:#?}\n\
+             Use ui_px for icons and ui_text_row for text-bearing rows. If it must not scale, add it to \
              NOT_UI_PX in src/ui/scale.rs with the reason. See the module docs there."
         );
         assert!(

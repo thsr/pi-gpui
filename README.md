@@ -99,7 +99,7 @@ Plugins can draw live views inside tool calls, in any language. [This one](examp
 | `⌘1` … `⌘9` | Switch to the n-th open session tab (hold `⌘` to see numbers) |
 | hold `⌘` | Every project shows its `+` (new session), and a session row deletes in one click; on Windows and Linux hold `Ctrl` |
 | `⌘⇧R` | Reload the open sessions of the project in view (fresh pi: picks up updated pi, extensions, skills and settings). File → Reload All Sessions reloads every project |
-| `⌘=` / `⌘−` / `⌘0` (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` on Linux and Windows) | Increase, decrease, or reset Interface size to 1.0x. Messages and code keep their own sizes |
+| `⌘=` / `⌘−` / `⌘0` (`Ctrl+=` / `Ctrl+-` / `Ctrl+0` on Linux and Windows) | Increase, decrease, or reset Interface size to 1.0x. It scales text, code, icons, and controls |
 | `⌘B` / `⌘R` | Show or hide the left / right panel |
 | `⌘⇧T` | Session tree |
 | `⌘F` | Find in this session or file tab (`↩` / `⇧↩` next and previous match, `esc` closes) |
@@ -125,20 +125,20 @@ On Linux and Windows `⌘` is `Ctrl` and `⌥` is `Alt`, with one exception: com
   "theme": "system",              // or "Nord", "system:nord", "Ayu Dark", or a custom theme
   "language": "system",           // or "en", "zh-CN", "uk", "be", "pl", "ru", "de", "es", "fr", "pt-BR", "ja", or your own
   "ui_font_family": ".SystemUIFont",
-  "agent_font_size": 14,          // messages and answers
+  "agent_font_size": 14,          // Text size before scaling (legacy key name)
   "content_max_width": 820,       // widest the chat column gets, in pixels, or "full"
   "scrollbar": "system",          // "system" (macOS: as in System Settings; Windows, Linux: shown), "always", "never"
   "file_tabs": "tabs",            // "tabs" in the main tab bar, "pane" in a side pane next to the chat
   "buffer_font_family": "JetBrains Mono NL",  // code; bundled with the app
   "buffer_font_size": 12,
-  "ui_font_scale": 1,             // size of the interface, 0.8 to 2; messages and code keep their own sizes
+  "ui_font_scale": 1,             // scales text, code, icons, and controls; 0.8 to 2
   "pi_setups": [                  // optional, see below
     { "name": "Work", "agent_dir": "~/.pi/work", "projects": ["~/code/acme"] },
   ],
 }
 ```
 
-`ui_font_scale` makes the interface bigger or smaller: its text, icons, and the rows and buttons that hold them. Change it in this file, with "Interface size" on the Settings page, or with the shortcuts above. The increase and decrease shortcuts use the same steps as the Settings buttons and save the result here. Messages and code keep their own sizes, set by `agent_font_size` ("Message size") and `buffer_font_size` ("Code size").
+**Text size** (`agent_font_size`) sets the base size for interface text and message prose. **Code size** (`buffer_font_size`) sets the base size for code blocks, file contents, diffs, and tool logs. Backticks in Markdown use the code font at the surrounding text size, and headings keep their proportions to the body. **Interface size** (`ui_font_scale`) scales both sizes, line heights, icons, and controls. The shortcuts above use the same steps as the Settings buttons and save their changes here.
 
 ### pi setups
 

@@ -288,7 +288,7 @@ impl HubView {
             div()
                 .id(id)
                 .flex_none()
-                .h(ui_px(22., cx))
+                .h(ui_text_row(22., cx))
                 .min_w(px(26.))
                 .px(px(5.))
                 .flex()
@@ -297,7 +297,6 @@ impl HubView {
                 .rounded(px(4.))
                 .border_1()
                 .cursor_pointer()
-                .text_size(ui_px(12., cx))
                 .font_weight(FontWeight::MEDIUM)
                 .when(on, |this| {
                     this.bg(colors.element_selected)
@@ -359,12 +358,10 @@ impl HubView {
 
         let status: AnyElement = if let Some(error) = &page.error {
             Label::new(t!("search-invalid-regular-expression", error = error))
-                .size(LabelSize::Small)
                 .color(Color::Error)
                 .into_any_element()
         } else if page.query.text.is_empty() {
             Label::new(t!("search-about"))
-                .size(LabelSize::Small)
                 .color(Color::Muted)
                 .into_any_element()
         } else {
@@ -393,14 +390,10 @@ impl HubView {
                 .gap(px(6.))
                 .when(page.searching, |this| {
                     this.child(Spinner::new().size(IconSize::XSmall))
-                        .child(LoadingLabel::new(t!("search-searching")).size(LabelSize::Small))
+                        .child(LoadingLabel::new(t!("search-searching")))
                 })
                 .when(!summary.is_empty() && !page.searching, |this| {
-                    this.child(
-                        Label::new(summary)
-                            .size(LabelSize::Small)
-                            .color(Color::Muted),
-                    )
+                    this.child(Label::new(summary).color(Color::Muted))
                 })
                 .into_any_element()
         };
@@ -448,7 +441,6 @@ impl HubView {
                     .child(
                         div().flex_1().min_w(px(0.)).child(
                             Label::new(found.title.clone())
-                                .size(LabelSize::Small)
                                 .weight(FontWeight::MEDIUM)
                                 .truncate(),
                         ),
@@ -463,7 +455,6 @@ impl HubView {
                             ),
                             sessions::relative_age(found.modified)
                         ))
-                        .size(LabelSize::XSmall)
                         .color(Color::Placeholder),
                     )
                     .into_any_element(),
@@ -510,7 +501,6 @@ impl HubView {
                                         Role::User => t!("chat-tree-you"),
                                         Role::Assistant => "pi".into(),
                                     })
-                                    .size(LabelSize::XSmall)
                                     .color(Color::Placeholder),
                                 ),
                         )
@@ -518,8 +508,6 @@ impl HubView {
                             div()
                                 .flex_1()
                                 .min_w(px(0.))
-                                .text_size(ui_px(13., cx))
-                                .line_height(ui_px(19., cx))
                                 .text_color(colors.text_muted)
                                 .child(StyledText::new(excerpt).with_highlights(ranges)),
                         )
@@ -531,11 +519,7 @@ impl HubView {
                     div()
                         .ml(more_margin(Settings::get(cx)))
                         .py(px(2.))
-                        .child(
-                            Label::new(t!("search-more-lines"))
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder),
-                        )
+                        .child(Label::new(t!("search-more-lines")).color(Color::Placeholder))
                         .into_any_element(),
                 );
             }
@@ -554,8 +538,6 @@ impl HubView {
             .child(
                 div()
                     .flex_1()
-                    .text_size(ui_px(20., cx))
-                    .line_height(ui_px(28., cx))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(t!("search-title")),
             )

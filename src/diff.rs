@@ -205,11 +205,9 @@ impl DiffPanel {
             .justify_center()
             .px(px(24.))
             .child(
-                div().text_center().child(
-                    Label::new(message)
-                        .size(LabelSize::Small)
-                        .color(Color::Placeholder),
-                ),
+                div()
+                    .text_center()
+                    .child(Label::new(message).color(Color::Placeholder)),
             )
             .into_any_element()
     }
@@ -234,7 +232,7 @@ impl DiffPanel {
 
         let header = h_flex()
             .id(ElementId::Name(format!("diff-file:{}", file.path).into()))
-            .h(ui_px(28., cx))
+            .h(ui_text_row(28., cx))
             .px(px(8.))
             .gap(px(6.))
             .rounded(px(5.))
@@ -253,9 +251,8 @@ impl DiffPanel {
             )
             .child(
                 // One scaled letter.
-                div().flex_none().w(ui_px(12., cx)).child(
+                div().flex_none().min_w(ui_px(12., cx)).child(
                     Label::new(file.status.letter())
-                        .size(LabelSize::XSmall)
                         .weight(FontWeight::MEDIUM)
                         .color(file.status.color()),
                 ),
@@ -266,33 +263,18 @@ impl DiffPanel {
                     .min_w(px(0.))
                     .gap(px(4.))
                     .overflow_hidden()
+                    .child(div().flex_none().child(Label::new(name)))
                     .child(
                         div()
-                            .flex_none()
-                            .child(Label::new(name).size(LabelSize::Small)),
-                    )
-                    .child(
-                        div().min_w(px(0.)).child(
-                            Label::new(directory)
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder)
-                                .truncate(),
-                        ),
+                            .min_w(px(0.))
+                            .child(Label::new(directory).color(Color::Placeholder).truncate()),
                     ),
             )
             .when(file.additions > 0, |this| {
-                this.child(
-                    Label::new(format!("+{}", file.additions))
-                        .size(LabelSize::XSmall)
-                        .color(Color::Success),
-                )
+                this.child(Label::new(format!("+{}", file.additions)).color(Color::Success))
             })
             .when(file.deletions > 0, |this| {
-                this.child(
-                    Label::new(format!("−{}", file.deletions))
-                        .size(LabelSize::XSmall)
-                        .color(Color::Error),
-                )
+                this.child(Label::new(format!("−{}", file.deletions)).color(Color::Error))
             });
 
         let body = expanded.then(|| self.render_file_lines(file, cx));
@@ -301,27 +283,18 @@ impl DiffPanel {
 
     fn render_file_lines(&self, file: &FileDiff, cx: &mut Context<Self>) -> AnyElement {
         let colors = cx.theme().colors.clone();
-        let font = Settings::get(cx).buffer_font_family.clone();
         if file.binary {
             return div()
                 .px(px(28.))
                 .py(px(4.))
-                .child(
-                    Label::new(t!("changes-binary-file"))
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(t!("changes-binary-file")).color(Color::Placeholder))
                 .into_any_element();
         }
         if file.lines.is_empty() {
             return div()
                 .px(px(28.))
                 .py(px(4.))
-                .child(
-                    Label::new(t!("changes-no-text-changes"))
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(t!("changes-no-text-changes")).color(Color::Placeholder))
                 .into_any_element();
         }
         let hidden = file.lines.len().saturating_sub(MAX_LINES_PER_FILE);
@@ -389,18 +362,11 @@ impl DiffPanel {
             .bg(colors.editor_background)
             .border_1()
             .border_color(colors.border_variant)
-            .font_family(font)
-            .text_size(ui_px(11.5, cx))
-            .line_height(ui_px(17., cx))
-            .children(lines)
+            .child(v_flex().code_font(Settings::get(cx)).children(lines))
             .when(hidden > 0, |this| {
-                this.child(
-                    div().px(px(16.)).py(px(4.)).child(
-                        Label::new(t!("changes-more-lines", count = hidden))
-                            .size(LabelSize::XSmall)
-                            .color(Color::Placeholder),
-                    ),
-                )
+                this.child(div().px(px(16.)).py(px(4.)).child(
+                    Label::new(t!("changes-more-lines", count = hidden)).color(Color::Placeholder),
+                ))
             })
             .into_any_element()
     }
@@ -418,7 +384,7 @@ impl Render for DiffPanel {
                 .justify_center()
                 .gap(px(8.))
                 .child(Spinner::new().size(IconSize::Small).color(Color::Muted))
-                .child(LoadingLabel::new(t!("changes-reading-git-diff")).size(LabelSize::Small))
+                .child(LoadingLabel::new(t!("changes-reading-git-diff")))
                 .into_any_element(),
             State::NotARepository => self.render_message(t!("changes-not-a-repository")),
             State::Failed(error) => {
@@ -455,7 +421,7 @@ impl Render for DiffPanel {
         let toolbar = self.workspace.is_some().then(|| {
             h_flex()
                 .flex_none()
-                .h(ui_px(30., cx))
+                .h(ui_text_row(30., cx))
                 .pl(px(12.))
                 .pr(px(6.))
                 .gap(px(6.))
@@ -464,7 +430,6 @@ impl Render for DiffPanel {
                 .child(
                     div().flex_1().min_w(px(0.)).child(
                         Label::new(self.summary().unwrap_or_else(|| t!("changes-title")))
-                            .size(LabelSize::XSmall)
                             .color(Color::Muted)
                             .truncate(),
                     ),

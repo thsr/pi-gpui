@@ -15,12 +15,13 @@ pub mod prompt;
 mod scale;
 mod scrollbar;
 mod theme;
+pub(crate) mod typography;
 pub mod user_theme;
 
 pub use animation::AnimationTicker;
 pub use button::{Button, ButtonSize, ButtonStyle, IconButton, TintColor};
 pub use icon::{Assets, Icon, IconName, IconSize, Spinner};
-pub use label::{Label, LabelSize, LoadingLabel};
+pub use label::{Label, LoadingLabel};
 pub use list_item::{Indicator, KeyHint, ListItem, Tooltip, indent_step};
 pub use scale::ui_px;
 pub use scrollbar::{ScrollSource, Scrollbar};
@@ -39,10 +40,11 @@ pub fn v_flex() -> Div {
 }
 
 pub mod prelude {
+    pub(crate) use super::typography::{TextSize, Typography as _, code_metrics, ui_text_row};
     pub use super::{
         ActiveTheme as _, Button, ButtonSize, ButtonStyle, Color, Icon, IconButton, IconName,
-        IconSize, Indicator, KeyHint, Label, LabelSize, ListItem, LoadingLabel, Scrollbar, Spinner,
-        TintColor, Tooltip, h_flex, indent_step, ui_px, v_flex,
+        IconSize, Indicator, KeyHint, Label, ListItem, LoadingLabel, Scrollbar, Spinner, TintColor,
+        Tooltip, h_flex, indent_step, ui_px, v_flex,
     };
     pub use gpui::prelude::*;
 }

@@ -99,7 +99,6 @@ impl ChatView {
                                 .child(Spinner::new().size(IconSize::XSmall))
                                 .child(
                                     Label::new(t!("plugin-starting", title = view.title))
-                                        .size(LabelSize::Small)
                                         .color(Color::Muted),
                                 ),
                         ),
@@ -137,7 +136,7 @@ impl ChatView {
                     ))
             })
             .child(screen)
-            .child(Label::new(hint).size(LabelSize::XSmall).color(if focused {
+            .child(Label::new(hint).color(if focused {
                 Color::Accent
             } else {
                 Color::Placeholder

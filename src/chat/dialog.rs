@@ -556,7 +556,6 @@ impl ChatView {
                 SharedString::from(row.title.trim().to_string()),
                 &self.selection,
             )
-            .size(LabelSize::Small)
             .color(if pending {
                 Color::Default
             } else {
@@ -570,7 +569,6 @@ impl ChatView {
                     SharedString::from(message.trim().to_string()),
                     &self.selection,
                 )
-                .size(LabelSize::Small)
                 .color(Color::Muted),
             ),
             _ => None,
@@ -607,13 +605,9 @@ impl ChatView {
                                 v_flex()
                                     .flex_1()
                                     .min_w(px(0.))
-                                    .child(Label::new(label).size(LabelSize::Small))
+                                    .child(Label::new(label))
                                     .when_some(description, |this, description| {
-                                        this.child(
-                                            Label::new(description)
-                                                .size(LabelSize::XSmall)
-                                                .color(Color::Muted),
-                                        )
+                                        this.child(Label::new(description).color(Color::Muted))
                                     }),
                             )
                             .on_click(
@@ -629,11 +623,7 @@ impl ChatView {
                         .size(IconSize::XSmall)
                         .color(Color::Accent),
                 )
-                .child(
-                    Label::new(t!("dialog-answer-below"))
-                        .size(LabelSize::Small)
-                        .color(Color::Accent),
-                )
+                .child(Label::new(t!("dialog-answer-below")).color(Color::Accent))
                 .into_any_element(),
             DialogState::Answered(answer) => h_flex()
                 .items_start()
@@ -645,18 +635,15 @@ impl ChatView {
                             .color(Color::Success),
                     ),
                 )
-                .child(
-                    SelectableText::new(
-                        key("dialog-answer"),
-                        SharedString::from(if answer.is_empty() {
-                            t!("dialog-empty-answer")
-                        } else {
-                            answer.clone()
-                        }),
-                        &self.selection,
-                    )
-                    .size(LabelSize::Small),
-                )
+                .child(SelectableText::new(
+                    key("dialog-answer"),
+                    SharedString::from(if answer.is_empty() {
+                        t!("dialog-empty-answer")
+                    } else {
+                        answer.clone()
+                    }),
+                    &self.selection,
+                ))
                 .into_any_element(),
             DialogState::Cancelled | DialogState::Closed => {
                 Label::new(if row.state == DialogState::Cancelled {
@@ -664,7 +651,6 @@ impl ChatView {
                 } else {
                     t!("dialog-closed")
                 })
-                .size(LabelSize::Small)
                 .color(Color::Placeholder)
                 .into_any_element()
             }
@@ -672,11 +658,10 @@ impl ChatView {
 
         let hints = pending.then(|| {
             let hint = |keys: &'static str, text: String| {
-                h_flex().gap(px(4.)).child(KeyHint::new(keys)).child(
-                    Label::new(text)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                h_flex()
+                    .gap(px(4.))
+                    .child(KeyHint::new(keys))
+                    .child(Label::new(text).color(Color::Placeholder))
             };
             h_flex()
                 .gap(px(12.))
@@ -689,11 +674,7 @@ impl ChatView {
                 })
                 .child(hint("Esc", t!("dialog-key-cancel")))
                 .when(matches!(row.kind, DialogKind::Select(_)), |this| {
-                    this.child(
-                        Label::new(t!("dialog-or-type"))
-                            .size(LabelSize::XSmall)
-                            .color(Color::Placeholder),
-                    )
+                    this.child(Label::new(t!("dialog-or-type")).color(Color::Placeholder))
                 })
         });
 
@@ -723,7 +704,6 @@ impl ChatView {
                         } else {
                             t!("dialog-pi-asked")
                         })
-                        .size(LabelSize::XSmall)
                         .color(Color::Muted)
                         .weight(FontWeight::MEDIUM),
                     ),

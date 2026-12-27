@@ -128,7 +128,8 @@ const NATIVE_TITLE_BAR_HEIGHT: f32 = 28.;
 /// once, and the lights move at the next start: until then they are up to
 /// 5 px off (the whole range of this function).
 pub fn traffic_light_position(settings: &Settings) -> Point<Pixels> {
-    let centered = (settings.ui_px(TITLE_BAR_HEIGHT) - px(TRAFFIC_LIGHT_HEIGHT)) / 2.;
+    let height = crate::ui::typography::text_row_height(TITLE_BAR_HEIGHT, settings);
+    let centered = (height - px(TRAFFIC_LIGHT_HEIGHT)) / 2.;
     let lowest = px(NATIVE_TITLE_BAR_HEIGHT - TRAFFIC_LIGHT_HEIGHT);
     point(px(12.), centered.round().min(lowest))
 }
@@ -361,8 +362,9 @@ impl Render for DraggedWorkspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors.clone();
         h_flex()
+            .interface_font(Settings::get(cx))
             .gap(px(6.))
-            .h(ui_px(26., cx))
+            .h(ui_text_row(26., cx))
             .px(px(8.))
             .rounded(px(5.))
             .bg(colors.elevated_surface_background)
@@ -374,11 +376,7 @@ impl Render for DraggedWorkspace {
                     .size(IconSize::Small)
                     .color(Color::Muted),
             )
-            .child(
-                Label::new(self.name.clone())
-                    .size(LabelSize::Small)
-                    .weight(FontWeight::MEDIUM),
-            )
+            .child(Label::new(self.name.clone()).weight(FontWeight::MEDIUM))
     }
 }
 
@@ -394,7 +392,8 @@ impl Render for DraggedTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = cx.theme().colors.clone();
         h_flex()
-            .h(ui_px(26., cx))
+            .interface_font(Settings::get(cx))
+            .h(ui_text_row(26., cx))
             .max_w(px(220.))
             .px(px(10.))
             .rounded(px(5.))
@@ -402,11 +401,7 @@ impl Render for DraggedTab {
             .border_1()
             .border_color(colors.border)
             .shadow_md()
-            .child(
-                Label::new(self.title.clone())
-                    .size(LabelSize::Small)
-                    .truncate(),
-            )
+            .child(Label::new(self.title.clone()).truncate())
     }
 }
 
@@ -2534,7 +2529,7 @@ impl HubView {
                 .id("session-tabs")
                 .flex_none()
                 .w_full()
-                .h(ui_px(TAB_BAR_HEIGHT, cx))
+                .h(ui_text_row(TAB_BAR_HEIGHT, cx))
                 .bg(colors.panel_background)
                 .overflow_x_scroll()
                 .children(close_all)
@@ -2605,7 +2600,6 @@ impl HubView {
             .child(
                 div().min_w(px(0.)).child(
                     Label::new(title)
-                        .size(LabelSize::Small)
                         .color(if is_active {
                             Color::Default
                         } else {
@@ -2734,7 +2728,7 @@ impl HubView {
                                 .id("file-pane-tabs")
                                 .flex_none()
                                 .w_full()
-                                .h(ui_px(TAB_BAR_HEIGHT, cx))
+                                .h(ui_text_row(TAB_BAR_HEIGHT, cx))
                                 .bg(colors.panel_background)
                                 .overflow_x_scroll()
                                 .children(tabs)
@@ -2790,15 +2784,11 @@ impl HubView {
                     .size(IconSize::XSmall)
                     .color(Color::Muted),
             )
-            .child(
-                Label::new(t!("hub-settings"))
-                    .size(LabelSize::Small)
-                    .color(if is_active {
-                        Color::Default
-                    } else {
-                        Color::Muted
-                    }),
-            )
+            .child(Label::new(t!("hub-settings")).color(if is_active {
+                Color::Default
+            } else {
+                Color::Muted
+            }))
             .child(
                 div()
                     .flex_none()
@@ -2972,7 +2962,6 @@ impl HubView {
             .child(
                 div().min_w(px(0.)).child(
                     Label::new(title)
-                        .size(LabelSize::Small)
                         .color(if is_active {
                             Color::Default
                         } else {
@@ -3001,7 +2990,7 @@ impl HubView {
                         h_flex()
                             .id(ElementId::Name(format!("dock-tab:{kind:?}").into()))
                             .flex_none()
-                            .h(ui_px(24., cx))
+                            .h(ui_text_row(24., cx))
                             .px(px(6.))
                             .gap(px(5.))
                             .rounded(px(5.))
@@ -3025,17 +3014,12 @@ impl HubView {
                                 },
                             ))
                             .when(selected, |this| {
-                                this.child(
-                                    Label::new(kind.title())
-                                        .size(LabelSize::Small)
-                                        .weight(FontWeight::MEDIUM),
-                                )
+                                this.child(Label::new(kind.title()).weight(FontWeight::MEDIUM))
                             })
                     }))
                     .into_any_element()
             } else {
                 Label::new(active.map(PanelKind::title).unwrap_or_default())
-                    .size(LabelSize::Small)
                     .color(Color::Muted)
                     .weight(FontWeight::MEDIUM)
                     .into_any_element()
@@ -3064,7 +3048,7 @@ impl HubView {
                 DockSide::Right => "right-dock-header",
             })
             .flex_none()
-            .h(ui_px(40., cx))
+            .h(ui_text_row(40., cx))
             .pl(px(if tabbed { 8. } else { 12. }))
             .pr(px(8.))
             .gap(px(4.))
@@ -3098,14 +3082,14 @@ impl HubView {
         let item = |id: &'static str, icon: IconName, label: String| {
             h_flex()
                 .id(id)
-                .h(ui_px(28., cx))
+                .h(ui_text_row(28., cx))
                 .px(px(8.))
                 .gap(px(8.))
                 .rounded(px(5.))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.element_hover))
                 .child(Icon::new(icon).size(IconSize::XSmall).color(Color::Default))
-                .child(Label::new(label).size(LabelSize::Small))
+                .child(Label::new(label))
         };
         let move_item = match target {
             DockSide::Left => item(
@@ -3160,17 +3144,13 @@ impl HubView {
         let item = |id: &'static str, label: String, keys: Option<&'static str>| {
             h_flex()
                 .id(id)
-                .h(ui_px(28., cx))
+                .h(ui_text_row(28., cx))
                 .px(px(8.))
                 .gap(px(8.))
                 .rounded(px(5.))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.element_hover))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(Label::new(label).size(LabelSize::Small)),
-                )
+                .child(div().flex_1().child(Label::new(label)))
                 .children(keys.map(KeyHint::new))
         };
         let settings = item("app-menu-settings", t!("hub-settings"), Some("⌘,")).on_click(
@@ -3427,7 +3407,6 @@ impl HubView {
             )
             .child(
                 Label::new(entry.name.clone())
-                    .size(LabelSize::Small)
                     .weight(FontWeight::MEDIUM)
                     .truncate(),
             )
@@ -3473,9 +3452,7 @@ impl HubView {
                             })
                             .size(IconSize::XSmall)
                             .color(Color::Placeholder),
-                            Label::new(label)
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder),
+                            Label::new(label).color(Color::Placeholder),
                             cx,
                         ))
                         .on_click(cx.listener({
@@ -3494,21 +3471,19 @@ impl HubView {
                 let placeholder = match entry.sessions_state {
                     SessionsState::Loaded => Self::session_row_content(
                         div(),
-                        Label::new(t!("hub-no-sessions-yet"))
-                            .size(LabelSize::Small)
-                            .color(Color::Placeholder),
+                        Label::new(t!("hub-no-sessions-yet")).color(Color::Placeholder),
                         cx,
                     ),
                     SessionsState::Loading | SessionsState::NotLoaded => Self::session_row_content(
                         Spinner::new().size(IconSize::XSmall),
-                        LoadingLabel::new(t!("hub-loading-sessions")).size(LabelSize::Small),
+                        LoadingLabel::new(t!("hub-loading-sessions")),
                         cx,
                     ),
                 };
                 rows.push(
                     div()
                         .id(("sessions-placeholder", index))
-                        .h(ui_px(26., cx))
+                        .h(ui_text_row(26., cx))
                         .pl(px(6.)) // Match the session row's ListItem padding.
                         .flex()
                         .items_center()
@@ -3697,7 +3672,6 @@ impl HubView {
                     .child(input)
                     .into_any_element(),
                 None => Label::new(row.title.clone())
-                    .size(LabelSize::Small)
                     .color(if is_active {
                         Color::Default
                     } else if row.hidden {
@@ -3794,11 +3768,7 @@ impl HubView {
             item.end_slot(hover_buttons)
         } else {
             item.when_some(row.age, |item, age| {
-                item.end_slot(
-                    Label::new(age)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                item.end_slot(Label::new(age).color(Color::Placeholder))
             })
         };
 
@@ -3833,7 +3803,7 @@ impl HubView {
             |id: &'static str, icon: IconName, label: String, color: Color, enabled: bool| {
                 h_flex()
                     .id(id)
-                    .h(ui_px(28., cx))
+                    .h(ui_text_row(28., cx))
                     .px(px(8.))
                     .gap(px(8.))
                     .rounded(px(5.))
@@ -3843,7 +3813,7 @@ impl HubView {
                     })
                     .when(!enabled, |this| this.opacity(0.45))
                     .child(Icon::new(icon).size(IconSize::XSmall).color(color))
-                    .child(Label::new(label).size(LabelSize::Small).color(color))
+                    .child(Label::new(label).color(color))
             };
 
         let rename = item(
@@ -4245,7 +4215,7 @@ impl HubView {
                 h_flex()
                     .gap(px(6.))
                     .child(Spinner::new().size(IconSize::XSmall))
-                    .child(LoadingLabel::new(t!("setup-checking-pi")).size(LabelSize::Small)),
+                    .child(LoadingLabel::new(t!("setup-checking-pi"))),
             ),
             InstallationState::Ready(installation) => {
                 let untested = installation.is_untested();
@@ -4263,7 +4233,7 @@ impl HubView {
                         .child(
                             h_flex()
                                 // As high as the update buttons, which come and go.
-                                .h(ui_px(20., cx))
+                                .h(ui_text_row(20., cx))
                                 .max_w_full()
                                 .gap(px(6.))
                                 .child(self.render_pi_version(installation, untested))
@@ -4295,7 +4265,7 @@ impl HubView {
                     h_flex()
                         .gap(px(6.))
                         .child(Indicator::dot(color))
-                        .child(Label::new(label).size(LabelSize::Small).color(Color::Muted)),
+                        .child(Label::new(label).color(Color::Muted)),
                 )
             }
         }
@@ -4348,11 +4318,7 @@ impl HubView {
             let copy = command.clone();
             v_flex()
                 .gap(px(6.))
-                .child(
-                    Label::new(label)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(label).color(Color::Placeholder))
                 .child(
                     h_flex()
                         .gap(px(8.))
@@ -4367,12 +4333,7 @@ impl HubView {
                             div()
                                 .flex_1()
                                 .min_w(px(0.))
-                                .font_family(
-                                    crate::settings::Settings::get(cx)
-                                        .buffer_font_family
-                                        .clone(),
-                                )
-                                .text_size(ui_px(12.5, cx))
+                                .code_font(Settings::get(cx))
                                 .text_color(colors.text)
                                 .overflow_hidden()
                                 .whitespace_nowrap()
@@ -4391,7 +4352,6 @@ impl HubView {
         };
         let hint = |text: String| {
             Label::new(text)
-                .size(LabelSize::Small)
                 .color(Color::Placeholder)
                 .into_any_element()
         };
@@ -4512,13 +4472,7 @@ impl HubView {
                     .child(
                         v_flex()
                             .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(ui_px(20., cx))
-                                    .line_height(ui_px(28., cx))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(title),
-                            )
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                             .child(Label::new(text).color(Color::Muted)),
                     )
                     .children(body)
@@ -4697,11 +4651,7 @@ impl HubView {
                         .min_w(px(160.))
                         .gap(px(2.))
                         .child(Label::new(title))
-                        .child(
-                            Label::new(description)
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
-                        ),
+                        .child(Label::new(description).color(Color::Muted)),
                 )
                 .child(div().min_w(px(0.)).child(control))
                 .into_any_element()
@@ -4709,7 +4659,6 @@ impl HubView {
         let group = |title: SharedString| {
             div().pt(px(24.)).pb(px(4.)).child(
                 Label::new(title)
-                    .size(LabelSize::Small)
                     .color(Color::Placeholder)
                     .weight(FontWeight::MEDIUM),
             )
@@ -4729,7 +4678,7 @@ impl HubView {
                     .children(options.into_iter().map(|(value, label, selected)| {
                         div()
                             .id(ElementId::Name(format!("{key}-{label}").into()))
-                            .h(ui_px(24., cx))
+                            .h(ui_text_row(24., cx))
                             .px(px(10.))
                             .flex()
                             .items_center()
@@ -4747,7 +4696,7 @@ impl HubView {
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 settings::set(cx, key, value.clone());
                             }))
-                            .child(Label::new(label).size(LabelSize::Small).color(if selected {
+                            .child(Label::new(label).color(if selected {
                                 Color::Default
                             } else {
                                 Color::Muted
@@ -4923,7 +4872,7 @@ impl HubView {
                     let selected = selected_custom.as_ref() == Some(&name);
                     div()
                         .id(ElementId::Name(format!("user-theme-{name}").into()))
-                        .h(ui_px(24., cx))
+                        .h(ui_text_row(24., cx))
                         .px(px(10.))
                         .flex()
                         .items_center()
@@ -4944,7 +4893,7 @@ impl HubView {
                                 settings::set(cx, "theme", json!(name.to_string()));
                             })
                         })
-                        .child(Label::new(name).size(LabelSize::Small).color(if selected {
+                        .child(Label::new(name).color(if selected {
                             Color::Default
                         } else {
                             Color::Muted
@@ -5053,7 +5002,7 @@ impl HubView {
                                 .size(IconSize::XSmall)
                                 .color(Color::Warning),
                         )
-                        .child(Label::new(problem).size(LabelSize::Small))
+                        .child(Label::new(problem))
                 }))
         });
 
@@ -5074,7 +5023,7 @@ impl HubView {
                                 .size(IconSize::XSmall)
                                 .color(Color::Warning),
                         )
-                        .child(Label::new(problem).size(LabelSize::Small))
+                        .child(Label::new(problem))
                 }))
         });
 
@@ -5102,7 +5051,7 @@ impl HubView {
                 )
                 .child(
                     div()
-                        .w(ui_px(44., cx))
+                        .min_w(ui_px(44., cx))
                         .flex()
                         .justify_center()
                         .child(Label::new(label)),
@@ -5184,16 +5133,10 @@ impl HubView {
                     .gap(px(2.))
                     .child(
                         div()
-                            .text_size(ui_px(20., cx))
-                            .line_height(ui_px(28., cx))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(t!("settings-title")),
                     )
-                    .child(
-                        Label::new(t!("settings-about", file = path_label))
-                            .size(LabelSize::Small)
-                            .color(Color::Muted),
-                    ),
+                    .child(Label::new(t!("settings-about", file = path_label)).color(Color::Muted)),
             )
             .child(
                 Button::new("open-settings-file", t!("settings-open-settings-json"))
@@ -5218,10 +5161,7 @@ impl HubView {
                         .size(IconSize::XSmall)
                         .color(Color::Error),
                 )
-                .child(
-                    Label::new(t!("settings-file-unreadable", error = error))
-                        .size(LabelSize::Small),
-                )
+                .child(Label::new(t!("settings-file-unreadable", error = error)))
         });
 
         // The column itself scrolls: it has the page height, so its rows are
@@ -5340,19 +5280,19 @@ impl HubView {
                     ))
                     .child(group(t!("settings-fonts").into()))
                     .child(row(
-                        t!("settings-interface-font").into(),
-                        t!("settings-interface-font-about").into(),
-                        field("ui_font_family", &page.ui_font, cx),
-                    ))
-                    .child(row(
                         t!("settings-interface-size").into(),
                         t!("settings-interface-size-about").into(),
                         scale_stepper(current.ui_font_scale, cx),
                     ))
                     .child(row(
-                        t!("settings-message-size").into(),
-                        t!("settings-message-size-about").into(),
-                        size_stepper("agent_font_size", current.agent_font_size, cx),
+                        t!("settings-interface-font").into(),
+                        t!("settings-interface-font-about").into(),
+                        field("ui_font_family", &page.ui_font, cx),
+                    ))
+                    .child(row(
+                        t!("settings-text-size").into(),
+                        t!("settings-text-size-about").into(),
+                        size_stepper("agent_font_size", current.text_font_size, cx),
                     ))
                     .child(row(
                         t!("settings-code-font").into(),
@@ -5362,7 +5302,7 @@ impl HubView {
                     .child(row(
                         t!("settings-code-size").into(),
                         t!("settings-code-size-about").into(),
-                        size_stepper("buffer_font_size", current.buffer_font_size, cx),
+                        size_stepper("buffer_font_size", current.code_font_size, cx),
                     ))
                     .child(group(t!("settings-updates").into()))
                     .child(row(
@@ -5438,7 +5378,7 @@ impl HubView {
                         .id(ElementId::Name(
                             format!("plugin-setting:{key}:{index}").into(),
                         ))
-                        .h(ui_px(24., cx))
+                        .h(ui_text_row(24., cx))
                         .px(px(10.))
                         .flex()
                         .items_center()
@@ -5456,13 +5396,11 @@ impl HubView {
                         .on_click(cx.listener(move |_, _, _, cx| {
                             settings::set(cx, &key, option.clone());
                         }))
-                        .child(Label::new(label.clone()).size(LabelSize::Small).color(
-                            if selected {
-                                Color::Default
-                            } else {
-                                Color::Muted
-                            },
-                        ))
+                        .child(Label::new(label.clone()).color(if selected {
+                            Color::Default
+                        } else {
+                            Color::Muted
+                        }))
                 }))
                 .into_any_element(),
             SettingKind::Text { .. } | SettingKind::Number { .. } => {
@@ -5699,7 +5637,6 @@ impl HubView {
                 } else {
                     format!("pi {}", installation.version)
                 })
-                .size(LabelSize::Small)
                 .color(Color::Muted)
                 .truncate(),
             )
@@ -5741,7 +5678,7 @@ impl HubView {
                 h_flex()
                     .gap(px(4.))
                     .child(Spinner::new().size(IconSize::XSmall))
-                    .child(LoadingLabel::new(label).size(LabelSize::XSmall))
+                    .child(LoadingLabel::new(label))
                     .into_any_element(),
             );
             return buttons;
@@ -5786,7 +5723,7 @@ impl HubView {
         let open = self.update_popover == Some(popover);
         h_flex()
             .id(id)
-            .h(ui_px(20., cx))
+            .h(ui_text_row(20., cx))
             .px(px(6.))
             .gap(px(3.))
             .rounded(px(5.))
@@ -5806,11 +5743,7 @@ impl HubView {
                     .size(IconSize::XSmall)
                     .color(if accent { Color::Accent } else { Color::Muted }),
             )
-            .child(Label::new(text).size(LabelSize::XSmall).color(if accent {
-                Color::Accent
-            } else {
-                Color::Muted
-            }))
+            .child(Label::new(text).color(if accent { Color::Accent } else { Color::Muted }))
     }
 
     /// A new version of the app that waits for the user to download it. On a
@@ -5838,17 +5771,9 @@ impl HubView {
         };
         let current = updater.current_version();
         self.update_popover_frame(cx)
-            .child(
-                Label::new(t!("appup-title"))
-                    .size(LabelSize::Small)
-                    .color(Color::Placeholder),
-            )
+            .child(Label::new(t!("appup-title")).color(Color::Placeholder))
             .child(Label::new(format!("{current} → {latest}")).weight(FontWeight::MEDIUM))
-            .child(
-                Label::new(t!("appup-about"))
-                    .size(LabelSize::Small)
-                    .color(Color::Muted),
-            )
+            .child(Label::new(t!("appup-about")).color(Color::Muted))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -5948,13 +5873,9 @@ impl HubView {
             ),
         };
         self.update_popover_frame(cx)
-            .child(
-                Label::new(t!("piup-title"))
-                    .size(LabelSize::Small)
-                    .color(Color::Placeholder),
-            )
+            .child(Label::new(t!("piup-title")).color(Color::Placeholder))
             .child(Label::new(format!("{current} → {latest}")).weight(FontWeight::MEDIUM))
-            .child(Label::new(note).size(LabelSize::Small).color(color))
+            .child(Label::new(note).color(color))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -5997,10 +5918,9 @@ impl HubView {
                         v_flex()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(Label::new(package.name.clone()).size(LabelSize::Small))
+                            .child(Label::new(package.name.clone()))
                             .child(
                                 Label::new(format!("{} → {}", package.current, package.latest))
-                                    .size(LabelSize::XSmall)
                                     .color(Color::Muted),
                             ),
                     )
@@ -6018,11 +5938,7 @@ impl HubView {
             .collect();
         let count = packages.len();
         self.update_popover_frame(cx)
-            .child(
-                Label::new(t!("piup-extension-updates"))
-                    .size(LabelSize::Small)
-                    .color(Color::Placeholder),
-            )
+            .child(Label::new(t!("piup-extension-updates")).color(Color::Placeholder))
             .children(rows)
             .when(count > 1, |this| {
                 this.child(
@@ -6073,11 +5989,9 @@ impl HubView {
                             .color(Color::Muted),
                     )
                     .child(
-                        div().flex_none().child(
-                            Label::new(workspace_name)
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
-                        ),
+                        div()
+                            .flex_none()
+                            .child(Label::new(workspace_name).color(Color::Muted)),
                     )
                     .child(
                         Icon::new(IconName::ChevronRight)
@@ -6087,7 +6001,6 @@ impl HubView {
                     .child(
                         div().min_w(px(0.)).child(
                             Label::new(chat.title())
-                                .size(LabelSize::Small)
                                 .weight(FontWeight::MEDIUM)
                                 .color(text_color)
                                 .truncate(),
@@ -6098,29 +6011,20 @@ impl HubView {
                     ChatStatus::Busy => h_flex()
                         .gap(px(6.))
                         .child(Spinner::new().size(IconSize::XSmall).color(Color::Accent))
-                        .child(LoadingLabel::new(t!("titlebar-working")).size(LabelSize::Small)),
+                        .child(LoadingLabel::new(t!("titlebar-working"))),
                     ChatStatus::Ready => h_flex()
                         .gap(px(6.))
                         .child(Indicator::dot(Color::Success))
-                        .child(
-                            Label::new(t!("titlebar-ready"))
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
-                        ),
+                        .child(Label::new(t!("titlebar-ready")).color(Color::Muted)),
                     ChatStatus::Stopped => h_flex()
                         .gap(px(6.))
                         .child(Indicator::dot(Color::Error))
-                        .child(
-                            Label::new(t!("titlebar-stopped"))
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
-                        ),
+                        .child(Label::new(t!("titlebar-stopped")).color(Color::Muted)),
                 };
                 (breadcrumb, Some(status))
             }
             None => (
                 Label::new("Pi GPUI")
-                    .size(LabelSize::Small)
                     .color(Color::Placeholder)
                     .into_any_element(),
                 None,
@@ -6136,7 +6040,6 @@ impl HubView {
         let (breadcrumb, status) = if let Some(title) = page_title {
             (
                 Label::new(title)
-                    .size(LabelSize::Small)
                     .weight(FontWeight::MEDIUM)
                     .color(text_color)
                     .into_any_element(),
@@ -6162,12 +6065,10 @@ impl HubView {
                 };
                 let label = if status.busy {
                     LoadingLabel::new(status.text.clone())
-                        .size(LabelSize::Small)
                         .color(status.color)
                         .into_any_element()
                 } else {
                     Label::new(status.text.clone())
-                        .size(LabelSize::Small)
                         .color(Color::Muted)
                         .into_any_element()
                 };
@@ -6185,7 +6086,7 @@ impl HubView {
             .id("title-bar")
             .flex_none()
             .w_full()
-            .h(ui_px(TITLE_BAR_HEIGHT, cx))
+            .h(ui_text_row(TITLE_BAR_HEIGHT, cx))
             .rounded_tl(corners.top_left)
             .rounded_tr(corners.top_right)
             .bg(if is_active {
@@ -6361,7 +6262,6 @@ impl HubView {
                     .child(Spinner::new().size(IconSize::XSmall).color(Color::Muted))
                     .child(
                         Label::new(t!("titlebar-downloading", version = version))
-                            .size(LabelSize::XSmall)
                             .color(Color::Muted),
                     )
                     .into_any_element(),
@@ -6418,11 +6318,7 @@ impl HubView {
             } else {
                 h_flex()
                     .gap(px(6.))
-                    .child(
-                        Label::new(t!("hub-new-session"))
-                            .size(LabelSize::Small)
-                            .color(Color::Placeholder),
-                    )
+                    .child(Label::new(t!("hub-new-session")).color(Color::Placeholder))
                     .child(KeyHint::new("⌘N"))
             })
     }
@@ -6488,7 +6384,7 @@ impl Render for HubView {
                         // Wraps a long message, which would push the button
                         // out of the window.
                         .min_w(px(0.))
-                        .child(Label::new(message).size(LabelSize::Small)),
+                        .child(Label::new(message)),
                 )
                 .child(
                     IconButton::new("dismiss-notice", IconName::Close)
@@ -6624,15 +6520,13 @@ impl Render for HubView {
                     }
                 }))
                 .size_full()
-                .font_family(crate::settings::Settings::get(cx).ui_font_family.clone())
+                .interface_font(Settings::get(cx))
                 .bg(colors.editor_background)
                 .rounded_tl(corners.top_left)
                 .rounded_tr(corners.top_right)
                 .rounded_bl(corners.bottom_left)
                 .rounded_br(corners.bottom_right)
                 .text_color(colors.text)
-                .text_size(ui_px(14., cx))
-                .line_height(ui_px(21., cx))
                 .child(self.render_title_bar(window, cx))
                 .child(
                     div()

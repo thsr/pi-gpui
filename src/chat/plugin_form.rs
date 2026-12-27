@@ -410,13 +410,9 @@ impl ChatView {
                         v_flex()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(Label::new(choice.label.clone()).size(LabelSize::Small))
+                            .child(Label::new(choice.label.clone()))
                             .when_some(choice.description.clone(), |this, description| {
-                                this.child(
-                                    Label::new(description)
-                                        .size(LabelSize::XSmall)
-                                        .color(Color::Muted),
-                                )
+                                this.child(Label::new(description).color(Color::Muted))
                             }),
                     )
                     .on_click(cx.listener({
@@ -450,11 +446,10 @@ impl ChatView {
         });
 
         let hint = |keys: &'static str, text: String| {
-            h_flex().gap(px(4.)).child(KeyHint::new(keys)).child(
-                Label::new(text)
-                    .size(LabelSize::XSmall)
-                    .color(Color::Placeholder),
-            )
+            h_flex()
+                .gap(px(4.))
+                .child(KeyHint::new(keys))
+                .child(Label::new(text).color(Color::Placeholder))
         };
         let next_label: SharedString = if last {
             prompt.submit_label.clone()
@@ -502,30 +497,16 @@ impl ChatView {
                             .min_w(px(0.))
                             .gap(px(2.))
                             .when(!prompt.title.is_empty(), |this| {
-                                this.child(
-                                    Label::new(prompt.title.clone())
-                                        .size(LabelSize::XSmall)
-                                        .color(Color::Muted),
-                                )
+                                this.child(Label::new(prompt.title.clone()).color(Color::Muted))
                             })
-                            .child(
-                                Label::new(question.title.clone())
-                                    .size(LabelSize::Small)
-                                    .weight(FontWeight::MEDIUM),
-                            )
+                            .child(Label::new(question.title.clone()).weight(FontWeight::MEDIUM))
                             .when_some(question.description.clone(), |this, description| {
-                                this.child(
-                                    Label::new(description)
-                                        .size(LabelSize::XSmall)
-                                        .color(Color::Muted),
-                                )
+                                this.child(Label::new(description).color(Color::Muted))
                             }),
                     )
                     .when(count > 1, |this| {
                         this.child(
-                            Label::new(format!("{} / {count}", state.step + 1))
-                                .size(LabelSize::XSmall)
-                                .color(Color::Muted),
+                            Label::new(format!("{} / {count}", state.step + 1)).color(Color::Muted),
                         )
                     }),
             )

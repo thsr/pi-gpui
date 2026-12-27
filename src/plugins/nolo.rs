@@ -99,7 +99,7 @@ impl Integration {
             h_flex()
                 .flex_none()
                 .gap(px(4.))
-                .child(Label::new(text).size(LabelSize::Small).color(color))
+                .child(Label::new(text).color(color))
                 .when(self.has_shortcut(), |this| {
                     this.child(KeyHint::new("Ctrl+]"))
                 })

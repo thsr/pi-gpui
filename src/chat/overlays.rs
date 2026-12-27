@@ -30,7 +30,7 @@ impl ChatView {
             let active = position == highlighted;
             h_flex()
                 .id(("slash-command", index))
-                .h(ui_px(30., cx))
+                .h(ui_text_row(30., cx))
                 .px(px(10.))
                 .gap(px(8.))
                 .rounded(px(5.))
@@ -44,33 +44,20 @@ impl ChatView {
                     h_flex()
                         .flex_none()
                         .gap(px(4.))
-                        .child(
-                            Label::new(format!("/{}", command.name))
-                                .size(LabelSize::Small)
-                                .weight(FontWeight::MEDIUM),
-                        )
+                        .child(Label::new(format!("/{}", command.name)).weight(FontWeight::MEDIUM))
                         .when_some(command.arguments.clone(), |this, arguments| {
-                            this.child(
-                                Label::new(arguments.hint)
-                                    .size(LabelSize::Small)
-                                    .color(Color::Placeholder),
-                            )
+                            this.child(Label::new(arguments.hint).color(Color::Placeholder))
                         }),
                 )
                 .child(
                     div().flex_1().min_w(px(0.)).child(
                         Label::new(command.description.clone())
-                            .size(LabelSize::Small)
                             .color(Color::Muted)
                             .truncate(),
                     ),
                 )
                 .when_some(command.keys, |this, keys| this.child(KeyHint::new(keys)))
-                .child(
-                    Label::new(command.source.label())
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(command.source.label()).color(Color::Placeholder))
         });
 
         v_flex()
@@ -134,15 +121,11 @@ impl ChatView {
 
         let body: AnyElement = if matches.is_empty() && loading {
             h_flex()
-                .h(ui_px(34., cx))
+                .h(ui_text_row(34., cx))
                 .px(px(12.))
                 .gap(px(8.))
                 .child(Spinner::new().size(IconSize::XSmall).color(Color::Muted))
-                .child(
-                    Label::new(t!("chat-loading-files"))
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
-                )
+                .child(Label::new(t!("chat-loading-files")).color(Color::Muted))
                 .into_any_element()
         } else {
             let rows = matches.iter().enumerate().filter_map(|(position, &index)| {
@@ -156,7 +139,7 @@ impl ChatView {
                 Some(
                     h_flex()
                         .id(("mention-entry", index))
-                        .h(ui_px(30., cx))
+                        .h(ui_text_row(30., cx))
                         .px(px(10.))
                         .gap(px(8.))
                         .rounded(px(5.))
@@ -166,17 +149,14 @@ impl ChatView {
                         .on_click(cx.listener(move |this, _, _, cx| this.accept_mention(index, cx)))
                         .child(Icon::new(icon).size(IconSize::XSmall).color(Color::Muted))
                         .child(
-                            div().flex_none().child(
-                                Label::new(entry.name.clone())
-                                    .size(LabelSize::Small)
-                                    .weight(FontWeight::MEDIUM),
-                            ),
+                            div()
+                                .flex_none()
+                                .child(Label::new(entry.name.clone()).weight(FontWeight::MEDIUM)),
                         )
                         .when(!entry.parent.is_empty(), |this| {
                             this.child(
                                 div().flex_1().min_w(px(0.)).child(
                                     Label::new(entry.parent.clone())
-                                        .size(LabelSize::Small)
                                         .color(Color::Muted)
                                         .truncate(),
                                 ),
@@ -241,19 +221,13 @@ impl ChatView {
                 .py(px(40.))
                 .gap(px(8.))
                 .child(Spinner::new().size(IconSize::Small).color(Color::Muted))
-                .child(
-                    LoadingLabel::new(t!("chat-loading-the-session-tree")).size(LabelSize::Small),
-                )
+                .child(LoadingLabel::new(t!("chat-loading-the-session-tree")))
                 .into_any_element(),
             Some(lines) if lines.is_empty() => h_flex()
                 .flex_1()
                 .justify_center()
                 .py(px(40.))
-                .child(
-                    Label::new(t!("chat-tree-empty"))
-                        .size(LabelSize::Small)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(t!("chat-tree-empty")).color(Color::Placeholder))
                 .into_any_element(),
             Some(lines) => div()
                 .id("tree-lines")
@@ -294,15 +268,9 @@ impl ChatView {
                 .gap(px(4.))
                 .px(px(16.))
                 .py(px(10.))
-                .child(
-                    Label::new(title)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(title).color(Color::Placeholder))
                 .child(
                     div()
-                        .text_size(ui_px(13., cx))
-                        .line_height(ui_px(19., cx))
                         .text_color(colors.text)
                         .child(truncate_chars(&text, 3_000)),
                 );
@@ -405,11 +373,7 @@ impl ChatView {
                                     .color(Color::Muted),
                             )
                             .child(Label::new(t!("chat-session-tree")).weight(FontWeight::MEDIUM))
-                            .child(
-                                Label::new(subtitle)
-                                    .size(LabelSize::Small)
-                                    .color(Color::Placeholder),
-                            )
+                            .child(Label::new(subtitle).color(Color::Placeholder))
                             .child(div().flex_1())
                             .child(KeyHint::new("⌘⇧T")),
                     )
@@ -488,7 +452,7 @@ impl ChatView {
 
         h_flex()
             .id(("tree-line", index))
-            .h(ui_px(TREE_LINE_HEIGHT, cx))
+            .h(ui_text_row(TREE_LINE_HEIGHT, cx))
             .px(px(6.))
             .rounded(px(5.))
             .cursor_pointer()
@@ -516,25 +480,19 @@ impl ChatView {
             )
             .child(div().w(px(6.)).flex_none())
             .when(line.kind == NodeKind::User, |this| {
-                this.child(
-                    div().flex_none().mr(px(6.)).child(
-                        Label::new(t!("chat-tree-you"))
-                            .size(LabelSize::XSmall)
-                            .color(if line.active {
-                                Color::Accent
-                            } else {
-                                Color::Placeholder
-                            }),
-                    ),
-                )
+                this.child(div().flex_none().mr(px(6.)).child(
+                    Label::new(t!("chat-tree-you")).color(if line.active {
+                        Color::Accent
+                    } else {
+                        Color::Placeholder
+                    }),
+                ))
             })
             .child(
-                div().flex_1().min_w(px(0.)).child(
-                    Label::new(text)
-                        .size(LabelSize::Small)
-                        .color(text_color)
-                        .truncate(),
-                ),
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(Label::new(text).color(text_color).truncate()),
             )
             .when_some(line.label.clone(), |this, label| {
                 this.child(
@@ -544,11 +502,7 @@ impl ChatView {
                         .px(px(6.))
                         .rounded(px(4.))
                         .bg(colors.element_background)
-                        .child(
-                            Label::new(label)
-                                .size(LabelSize::XSmall)
-                                .color(Color::Muted),
-                        ),
+                        .child(Label::new(label).color(Color::Muted)),
                 )
             })
             .when(line.current, |this| {
@@ -559,11 +513,7 @@ impl ChatView {
                         .px(px(6.))
                         .rounded(px(4.))
                         .bg(colors.info_background)
-                        .child(
-                            Label::new(t!("chat-tree-current"))
-                                .size(LabelSize::XSmall)
-                                .color(Color::Accent),
-                        ),
+                        .child(Label::new(t!("chat-tree-current")).color(Color::Accent)),
                 )
             })
             .into_any_element()
@@ -574,7 +524,7 @@ impl ChatView {
 /// the tree line it belongs to. All of it is at the interface scale, like
 /// the dots the lines join; the lines stay 1 px thick.
 fn gutter_cell(cell: Gutter, color: Hsla, cx: &App) -> AnyElement {
-    let line_height = ui_px(TREE_LINE_HEIGHT, cx);
+    let line_height = ui_text_row(TREE_LINE_HEIGHT, cx);
     let middle = line_height / 2.;
     let line = ui_px(TREE_GUTTER_LINE, cx);
     let vertical = |height: Pixels| {
@@ -613,11 +563,7 @@ fn hint(keys: &'static str, label: String) -> AnyElement {
     h_flex()
         .gap(px(4.))
         .child(KeyHint::new(keys))
-        .child(
-            Label::new(label)
-                .size(LabelSize::XSmall)
-                .color(Color::Placeholder),
-        )
+        .child(Label::new(label).color(Color::Placeholder))
         .into_any_element()
 }
 
@@ -731,7 +677,6 @@ impl ChatView {
 
         let title = |text: String| {
             Label::new(text)
-                .size(LabelSize::Small)
                 .color(Color::Placeholder)
                 .into_any_element()
         };
@@ -739,8 +684,8 @@ impl ChatView {
             h_flex()
                 .justify_between()
                 .gap(px(16.))
-                .child(Label::new(label).size(LabelSize::Small).color(Color::Muted))
-                .child(Label::new(value).size(LabelSize::Small).color(Color::Muted))
+                .child(Label::new(label).color(Color::Muted))
+                .child(Label::new(value).color(Color::Muted))
                 .into_any_element()
         };
         let section = |children: Vec<AnyElement>| v_flex().gap(px(4.)).children(children);
@@ -777,11 +722,7 @@ impl ChatView {
                     .into_any_element(),
             ])
             .when(!compaction.is_empty(), |this| {
-                this.child(
-                    Label::new(compaction)
-                        .size(LabelSize::Small)
-                        .color(Color::Placeholder),
-                )
+                this.child(Label::new(compaction).color(Color::Placeholder))
             })
             .into_any_element(),
         );

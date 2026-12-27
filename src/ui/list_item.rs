@@ -4,9 +4,10 @@ use gpui::{
 };
 
 use super::icon::IconSize;
-use super::label::{Label, LabelSize};
+use super::label::Label;
 use super::scale::ui_px;
 use super::theme::{ActiveTheme as _, Color};
+use super::typography::{Typography as _, ui_text_row};
 use crate::settings::Settings;
 
 const ROW_HEIGHT: f32 = 28.;
@@ -105,7 +106,7 @@ impl RenderOnce for ListItem {
             .items_center()
             .gap(px(6.))
             .w_full()
-            .h(ui_px(ROW_HEIGHT, cx))
+            .h(ui_text_row(ROW_HEIGHT, cx))
             .pl(px(6.))
             .pr(px(4.))
             .rounded(px(5.))
@@ -228,11 +229,7 @@ impl RenderOnce for KeyHint {
             .border_1()
             .border_color(colors.border_variant)
             .bg(colors.element_background)
-            .child(
-                Label::new(self.keys)
-                    .size(LabelSize::XSmall)
-                    .color(Color::Muted),
-            )
+            .child(Label::new(self.keys).color(Color::Muted))
     }
 }
 
@@ -279,23 +276,27 @@ impl Render for Tooltip {
     fn render(&mut self, _window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let colors = &cx.theme().colors;
         // Tooltips render in their own layer: offset from the cursor.
-        div().pl(px(8.)).pt(px(10.)).child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(colors.border_variant)
-                .bg(colors.elevated_surface_background)
-                .shadow_md()
-                .child(Label::new(self.title.clone()).size(LabelSize::Small))
-                .when_some(self.keys.clone(), |this, keys| {
-                    this.child(KeyHint::new(keys))
-                }),
-        )
+        div()
+            .interface_font(Settings::get(cx))
+            .pl(px(8.))
+            .pt(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(colors.border_variant)
+                    .bg(colors.elevated_surface_background)
+                    .shadow_md()
+                    .child(Label::new(self.title.clone()))
+                    .when_some(self.keys.clone(), |this, keys| {
+                        this.child(KeyHint::new(keys))
+                    }),
+            )
     }
 }
 

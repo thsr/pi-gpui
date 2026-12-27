@@ -432,7 +432,7 @@ impl FilesPanel {
                 Some(
                     h_flex()
                         .id(("file-row", index))
-                        .h(ui_px(ROW_HEIGHT, cx))
+                        .h(ui_text_row(ROW_HEIGHT, cx))
                         .pl(px(8.) + indent_step(Settings::get(cx)) * row.depth as f32)
                         .pr(px(8.))
                         .gap(px(4.))
@@ -458,26 +458,16 @@ impl FilesPanel {
                         .child(disclosure)
                         .child(Icon::new(icon).size(IconSize::Small).color(Color::Muted))
                         .child(
-                            div().flex_1().min_w(px(0.)).child(
-                                Label::new(name)
-                                    .size(LabelSize::Small)
-                                    .color(color)
-                                    .truncate(),
-                            ),
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .child(Label::new(name).color(color).truncate()),
                         )
                         .when(additions > 0, |this| {
-                            this.child(
-                                Label::new(format!("+{additions}"))
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Success),
-                            )
+                            this.child(Label::new(format!("+{additions}")).color(Color::Success))
                         })
                         .when(deletions > 0, |this| {
-                            this.child(
-                                Label::new(format!("−{deletions}"))
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Error),
-                            )
+                            this.child(Label::new(format!("−{deletions}")).color(Color::Error))
                         })
                         .into_any_element(),
                 )
@@ -491,14 +481,14 @@ impl FilesPanel {
         let item = |id: &'static str, icon: IconName, label: String| {
             h_flex()
                 .id(id)
-                .h(ui_px(28., cx))
+                .h(ui_text_row(28., cx))
                 .px(px(8.))
                 .gap(px(8.))
                 .rounded(px(5.))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.element_hover))
                 .child(Icon::new(icon).size(IconSize::XSmall).color(Color::Default))
-                .child(Label::new(label).size(LabelSize::Small))
+                .child(Label::new(label))
         };
         let path = menu.path.clone();
         let relative = self.relative_path(&menu.path);
@@ -585,11 +575,9 @@ impl FilesPanel {
             .justify_center()
             .px(px(24.))
             .child(
-                div().text_center().child(
-                    Label::new(text)
-                        .size(LabelSize::Small)
-                        .color(Color::Placeholder),
-                ),
+                div()
+                    .text_center()
+                    .child(Label::new(text).color(Color::Placeholder)),
             )
             .into_any_element()
     }
@@ -636,19 +624,17 @@ impl Render for FilesPanel {
                 .unwrap_or_else(|| workspace.display().to_string());
             h_flex()
                 .flex_none()
-                .h(ui_px(30., cx))
+                .h(ui_text_row(30., cx))
                 .pl(px(12.))
                 .pr(px(6.))
                 .gap(px(6.))
                 .border_b_1()
                 .border_color(colors.border_variant)
                 .child(
-                    div().flex_1().min_w(px(0.)).child(
-                        Label::new(name)
-                            .size(LabelSize::XSmall)
-                            .color(Color::Muted)
-                            .truncate(),
-                    ),
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(Label::new(name).color(Color::Muted).truncate()),
                 )
                 .child(
                     IconButton::new("refresh-files", IconName::Refresh)

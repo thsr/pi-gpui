@@ -26,19 +26,14 @@ fn field_key(setup: &str, field: &str) -> String {
 pub(super) fn setup_tag(name: SharedString, cx: &App) -> gpui::Div {
     div()
         .flex_none()
-        .h(ui_px(16., cx))
+        .h(ui_text_row(16., cx))
         .px(px(5.))
         .flex()
         .items_center()
         .rounded(px(4.))
         .border_1()
         .border_color(cx.theme().colors.border_variant)
-        .child(
-            Label::new(name)
-                .size(LabelSize::XSmall)
-                .color(Color::Muted)
-                .truncate(),
-        )
+        .child(Label::new(name).color(Color::Muted).truncate())
 }
 
 /// The menu of a project in the sidebar.
@@ -123,7 +118,7 @@ impl HubView {
             let project = menu.project.clone();
             h_flex()
                 .id(("project-setup", index))
-                .h(ui_px(28., cx))
+                .h(ui_text_row(28., cx))
                 .px(px(8.))
                 .gap(px(8.))
                 .rounded(px(5.))
@@ -135,11 +130,7 @@ impl HubView {
                         this.child(Icon::new(IconName::Check).size(IconSize::XSmall))
                     }),
                 )
-                .child(
-                    Label::new(Self::setup_label(&key))
-                        .size(LabelSize::Small)
-                        .truncate(),
-                )
+                .child(Label::new(Self::setup_label(&key)).truncate())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.project_menu = None;
                     this.assign_setup(&project, key.clone(), cx);
@@ -163,25 +154,24 @@ impl HubView {
                         cx.notify();
                     }))
                     .child(
-                        div().px(px(8.)).py(px(4.)).child(
-                            Label::new(t!("setups-menu-title"))
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder),
-                        ),
+                        div()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .child(Label::new(t!("setups-menu-title")).color(Color::Placeholder)),
                     )
                     .children(items)
                     .child(div().my(px(4.)).h(px(1.)).bg(colors.border_variant))
                     .child(
                         h_flex()
                             .id("project-setups-manage")
-                            .h(ui_px(28., cx))
+                            .h(ui_text_row(28., cx))
                             .px(px(8.))
                             .gap(px(8.))
                             .rounded(px(5.))
                             .cursor_pointer()
                             .hover(|style| style.bg(colors.element_hover))
                             .child(Icon::new(IconName::Settings).size(IconSize::XSmall))
-                            .child(Label::new(t!("setups-manage")).size(LabelSize::Small))
+                            .child(Label::new(t!("setups-manage")))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.project_menu = None;
                                 this.open_settings(&OpenSettings, window, cx);
@@ -334,11 +324,7 @@ impl HubView {
         rows.push(
             div()
                 .pb(px(10.))
-                .child(
-                    Label::new(t!("setups-about"))
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
-                )
+                .child(Label::new(t!("setups-about")).color(Color::Muted))
                 .into_any_element(),
         );
 
@@ -363,7 +349,7 @@ impl HubView {
                 .border_b_1()
                 .border_color(colors.border_variant)
                 .child(Label::new(t!("setups-default")))
-                .child(Label::new(text).size(LabelSize::Small).color(color))
+                .child(Label::new(text).color(color))
                 .into_any_element(),
         );
 
@@ -404,11 +390,7 @@ impl HubView {
             let labeled = |label: String, control: gpui::Div| {
                 v_flex()
                     .gap(px(3.))
-                    .child(
-                        Label::new(label)
-                            .size(LabelSize::XSmall)
-                            .color(Color::Placeholder),
-                    )
+                    .child(Label::new(label).color(Color::Placeholder))
                     .child(control)
             };
             let extras =
@@ -454,12 +436,10 @@ impl HubView {
                     .child(
                         h_flex()
                             .gap(px(12.))
-                            .child(Label::new(text).size(LabelSize::Small).color(color))
-                            .children(extras.map(|extras| {
-                                Label::new(extras)
-                                    .size(LabelSize::Small)
-                                    .color(Color::Placeholder)
-                            })),
+                            .child(Label::new(text).color(color))
+                            .children(
+                                extras.map(|extras| Label::new(extras).color(Color::Placeholder)),
+                            ),
                     )
                     .into_any_element(),
             );
@@ -491,7 +471,7 @@ impl HubView {
                                     .size(IconSize::XSmall)
                                     .color(Color::Warning),
                             )
-                            .child(Label::new(problem).size(LabelSize::Small))
+                            .child(Label::new(problem))
                     }))
                     .into_any_element(),
             );
@@ -513,11 +493,7 @@ impl HubView {
             h_flex()
                 .pb(px(10.))
                 .gap(px(10.))
-                .child(
-                    Label::new(t!("setups-providers-of"))
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
-                )
+                .child(Label::new(t!("setups-providers-of")).color(Color::Muted))
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -531,7 +507,7 @@ impl HubView {
                             let selected = key == self.providers_setup;
                             div()
                                 .id(("providers-setup", index))
-                                .h(ui_px(24., cx))
+                                .h(ui_text_row(24., cx))
                                 .px(px(10.))
                                 .flex()
                                 .items_center()
@@ -546,15 +522,11 @@ impl HubView {
                                     this.border_color(gpui::transparent_black())
                                         .hover(|style| style.bg(colors.ghost_element_hover))
                                 })
-                                .child(
-                                    Label::new(Self::setup_label(&key))
-                                        .size(LabelSize::Small)
-                                        .color(if selected {
-                                            Color::Default
-                                        } else {
-                                            Color::Muted
-                                        }),
-                                )
+                                .child(Label::new(Self::setup_label(&key)).color(if selected {
+                                    Color::Default
+                                } else {
+                                    Color::Muted
+                                }))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.show_providers_of(key.clone(), cx)
                                 }))

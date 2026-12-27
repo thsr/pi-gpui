@@ -4,12 +4,10 @@ use gpui::{
 };
 
 use super::icon::{Icon, IconName, IconSize, Spinner};
-use super::label::{Label, LabelSize};
+use super::label::Label;
 use super::theme::{ActiveTheme as _, Color};
+use super::typography::text_row_height;
 use crate::settings::Settings;
-
-/// The size of a button's label, whatever the size of the button.
-const LABEL_SIZE: LabelSize = LabelSize::Small;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonStyle {
@@ -157,7 +155,12 @@ impl ButtonLike {
     fn render(self, children: Vec<gpui::AnyElement>, cx: &App) -> impl IntoElement + use<> {
         let colors = self.style.colors(cx);
         let theme = &cx.theme().colors;
-        let height = self.size.height(Settings::get(cx));
+        let settings = Settings::get(cx);
+        let height = if self.square {
+            self.size.height(settings)
+        } else {
+            text_row_height(self.size.base(), settings)
+        };
         let interactive = !self.disabled && !self.loading;
         let background = if self.selected {
             theme.element_selected
@@ -296,12 +299,7 @@ impl RenderOnce for Button {
                     .into_any_element(),
             );
         }
-        children.push(
-            Label::new(self.label)
-                .size(LABEL_SIZE)
-                .color(color)
-                .into_any_element(),
-        );
+        children.push(Label::new(self.label).color(color).into_any_element());
         self.base.render(children, cx)
     }
 }
@@ -375,7 +373,9 @@ mod tests {
                 ui_font_scale: scale,
                 ..Settings::default()
             };
-            let (_, label_line) = LABEL_SIZE.scaled(&settings);
+            let label_line = super::super::typography::TextSize::Base
+                .metrics(&settings)
+                .line_height;
             // The icon of a `Button`, and the default one of an `IconButton`.
             let icons = [IconSize::XSmall, IconSize::Small];
             for size in [
@@ -386,8 +386,8 @@ mod tests {
             ] {
                 let height = size.height(&settings);
                 assert!(
-                    label_line <= height,
-                    "{size:?} at {scale}: a {label_line:?} label line in {height:?}"
+                    label_line <= text_row_height(size.base(), &settings),
+                    "{size:?} at {scale}: does not fit a {label_line:?} label line"
                 );
                 for icon in icons {
                     assert!(

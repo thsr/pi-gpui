@@ -15,7 +15,7 @@ use gpui::{
 };
 
 use super::theme::ActiveTheme as _;
-use super::{Button, ButtonSize, ButtonStyle, Color, Label, LabelSize, TintColor, v_flex};
+use super::{Button, ButtonSize, ButtonStyle, Color, Label, TintColor, v_flex};
 use crate::window_frame;
 
 actions!(prompt, [Confirm, Cancel, SelectNext, SelectPrevious]);
@@ -129,11 +129,9 @@ impl Render for PromptOverlay {
             )
             .when_some(self.detail.clone(), |this, detail| {
                 this.child(
-                    div().mb(px(12.)).child(
-                        Label::new(detail)
-                            .size(LabelSize::Small)
-                            .color(Color::Muted),
-                    ),
+                    div()
+                        .mb(px(12.))
+                        .child(Label::new(detail).color(Color::Muted)),
                 )
             })
             .child(

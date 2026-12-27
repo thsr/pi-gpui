@@ -156,7 +156,7 @@ impl ToolText {
         } else {
             Color::Default
         };
-        let (_, line_height) = LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
+        let line_height = code_metrics(crate::settings::Settings::get(cx)).line_height;
         let content = div()
             .id("tool-text")
             .track_scroll(&self.scroll)
@@ -176,7 +176,6 @@ impl ToolText {
                     selection,
                 )
                 .spans(spans)
-                .size(LabelSize::XSmall)
                 .color(color)
                 .monospace(),
             );

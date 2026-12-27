@@ -94,8 +94,7 @@ impl LogViewer {
                     list.scroll_to(previous.list.logical_scroll_top());
                 } else if self.follow_updates && !self.result.text.is_empty() {
                     // A saved log can put many earlier lines before the live tail; anchor to its text.
-                    let (_, line_height) =
-                        LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
+                    let line_height = code_metrics(crate::settings::Settings::get(cx)).line_height;
                     let line =
                         (f32::from(self.result.scroll_top()) / f32::from(line_height)) as usize;
                     let index = saved_log_anchor(&self.result.text, line, &text, &rows);
@@ -355,7 +354,7 @@ impl ChatView {
                                 .size(IconSize::XSmall)
                                 .color(Color::Muted),
                         )
-                        .child(Label::new(note).size(LabelSize::XSmall).color(Color::Muted))
+                        .child(Label::new(note).color(Color::Muted))
                 }))
                 .into_any_element();
             let output = if let Some(large) = &viewer.large {
@@ -370,7 +369,6 @@ impl ChatView {
                         } else {
                             t!("log-no-output")
                         })
-                        .size(LabelSize::Small)
                         .color(Color::Placeholder),
                     )
                     .into_any_element()
@@ -468,17 +466,12 @@ impl ChatView {
                                 .child(
                                     div().flex_1().min_w(px(0.)).child(
                                         Label::new(attachments::display_text(detail))
-                                            .size(LabelSize::Small)
                                             .color(Color::Muted)
                                             .monospace()
                                             .truncate(),
                                     ),
                                 )
-                                .child(
-                                    Label::new(facts.join(" · "))
-                                        .size(LabelSize::XSmall)
-                                        .color(Color::Placeholder),
-                                )
+                                .child(Label::new(facts.join(" · ")).color(Color::Placeholder))
                                 .child(
                                     IconButton::new("log-copy", IconName::Copy)
                                         .size(ButtonSize::Compact)
@@ -628,7 +621,7 @@ fn render_large_log(
                 .unwrap_or_default(),
             None => (Vec::new(), None),
         };
-        let (_, line_height) = LabelSize::XSmall.scaled(crate::settings::Settings::get(cx));
+        let line_height = code_metrics(crate::settings::Settings::get(cx)).line_height;
         div()
             .px(px(8.))
             .min_h(line_height)
@@ -641,7 +634,6 @@ fn render_large_log(
                 )
                 .in_group_at(&group, range.start)
                 .spans(spans)
-                .size(LabelSize::XSmall)
                 .monospace(),
             )
             .into_any_element()
@@ -683,11 +675,11 @@ fn saved_log_anchor(live: &str, line: usize, saved: &str, rows: &[Range<usize>])
 }
 
 fn log_section_label(label: String) -> impl IntoElement {
-    div().flex_none().px(px(14.)).pt(px(4.)).child(
-        Label::new(label)
-            .size(LabelSize::XSmall)
-            .color(Color::Muted),
-    )
+    div()
+        .flex_none()
+        .px(px(14.))
+        .pt(px(4.))
+        .child(Label::new(label).color(Color::Muted))
 }
 
 /// The file, or its last `MAX_FILE_BYTES` and how many bytes came before.

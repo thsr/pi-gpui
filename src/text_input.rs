@@ -21,11 +21,9 @@ use unicode_segmentation::*;
 
 use crate::attachments::{self, Attachment, AttachmentKind};
 use crate::drafts::Draft;
-use crate::ui::{ActiveTheme as _, ui_px};
+use crate::ui::ActiveTheme as _;
 
 pub const KEY_CONTEXT: &str = "TextInput";
-/// Height of a line of the field at interface scale 1.
-const LINE_HEIGHT: f32 = 22.;
 /// Room the height limit leaves for the padding above and below the lines.
 const MAX_HEIGHT_PADDING: f32 = 18.;
 const MAX_VISIBLE_LINES: f32 = 10.;
@@ -1950,7 +1948,6 @@ impl TextInput {
             AttachmentKind::File => div()
                 .px(px(10.))
                 .py(px(6.))
-                .text_size(ui_px(12., cx))
                 .text_color(colors.text_muted)
                 .child(
                     std::fs::read_link(&attachment.path)
@@ -1997,8 +1994,8 @@ fn max_height(lines: f32, line_height: Pixels) -> Pixels {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let line_height = ui_px(LINE_HEIGHT, cx);
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let line_height = window.line_height();
         let max_lines = if self.single_line && self.masked {
             MAX_MASKED_LINES
         } else if self.single_line {
@@ -2065,8 +2062,6 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .text_size(ui_px(if self.single_line { 13. } else { 15. }, cx))
-            .line_height(line_height)
             .child(
                 div()
                     .id("text-input-scroll")
@@ -2176,12 +2171,13 @@ mod tests {
     #[test]
     fn the_height_limit_holds_its_lines_at_every_scale() {
         use crate::settings::{MAX_UI_SCALE, MIN_UI_SCALE, Settings};
+        use crate::ui::typography::TextSize;
         for scale in [MIN_UI_SCALE, 1., 1.2, MAX_UI_SCALE] {
             let settings = Settings {
                 ui_font_scale: scale,
                 ..Settings::default()
             };
-            let line_height = settings.ui_px(LINE_HEIGHT);
+            let line_height = TextSize::Base.metrics(&settings).line_height;
             for (single_line, lines) in [
                 (true, 1.),
                 (true, MAX_MASKED_LINES),
@@ -2194,8 +2190,6 @@ mod tests {
                 );
             }
         }
-        // As before the scale existed.
-        assert_eq!(max_height(10., px(LINE_HEIGHT)), px(238.));
     }
 
     #[test]

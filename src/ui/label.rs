@@ -1,46 +1,20 @@
+//! Interface labels inherit text metrics unless they use the code font.
+
 use std::time::Duration;
 
-use gpui::{App, FontWeight, Pixels, SharedString, Window, div, prelude::*, pulsating_between, px};
+use gpui::{App, FontWeight, SharedString, Window, div, prelude::*, pulsating_between, px};
 
 use super::animation::phase;
 use super::theme::Color;
+use super::typography::Typography as _;
 use crate::settings::Settings;
 
 const PULSE_PERIOD: Duration = Duration::from_millis(1600);
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LabelSize {
-    Large,
-    #[default]
-    Default,
-    Small,
-    XSmall,
-}
-
-impl LabelSize {
-    /// Font size and line height at scale 1.
-    fn base(self) -> (f32, f32) {
-        match self {
-            LabelSize::Large => (16., 22.),
-            LabelSize::Default => (14., 20.),
-            LabelSize::Small => (12., 17.),
-            LabelSize::XSmall => (11., 15.),
-        }
-    }
-
-    /// Font size and line height in pixels. Interface text: both follow
-    /// `ui_font_scale`.
-    pub(crate) fn scaled(self, settings: &Settings) -> (Pixels, Pixels) {
-        let (font_size, line_height) = self.base();
-        (settings.ui_px(font_size), settings.ui_px(line_height))
-    }
-}
-
-/// Text with a semantic size and color, like Zed's `ui::Label`.
+/// Text with a semantic color, like Zed's `ui::Label`.
 #[derive(IntoElement)]
 pub struct Label {
     text: SharedString,
-    size: LabelSize,
     color: Color,
     weight: Option<FontWeight>,
     italic: bool,
@@ -52,18 +26,12 @@ impl Label {
     pub fn new(text: impl Into<SharedString>) -> Self {
         Self {
             text: text.into(),
-            size: LabelSize::default(),
             color: Color::default(),
             weight: None,
             italic: false,
             truncate: false,
             monospace: false,
         }
-    }
-
-    pub fn size(mut self, size: LabelSize) -> Self {
-        self.size = size;
-        self
     }
 
     pub fn color(mut self, color: Color) -> Self {
@@ -95,16 +63,11 @@ impl Label {
 
 impl RenderOnce for Label {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (font_size, line_height) = self.size.scaled(Settings::get(cx));
         div()
-            .text_size(font_size)
-            .line_height(line_height)
             .text_color(self.color.text(cx))
             .when_some(self.weight, |this, weight| this.font_weight(weight))
             .when(self.italic, |this| this.italic())
-            .when(self.monospace, |this| {
-                this.font_family(Settings::get(cx).buffer_font_family.clone())
-            })
+            .when(self.monospace, |this| this.code_font(Settings::get(cx)))
             .when(self.truncate, |this| this.min_w(px(0.)).truncate())
             .child(self.text)
     }
@@ -122,11 +85,6 @@ impl LoadingLabel {
         Self {
             label: Label::new(text).color(Color::Muted),
         }
-    }
-
-    pub fn size(mut self, size: LabelSize) -> Self {
-        self.label = self.label.size(size);
-        self
     }
 
     pub fn color(mut self, color: Color) -> Self {

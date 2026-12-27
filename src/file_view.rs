@@ -422,7 +422,17 @@ impl FileView {
                 this.rehighlight(cx);
                 cx.notify();
             }),
-            cx.observe_global::<crate::settings::Settings>(|_, cx| cx.notify()),
+            cx.observe_global::<crate::settings::Settings>(|this, cx| {
+                for list in [&this.list, &this.markdown_list] {
+                    let top = list.logical_scroll_top();
+                    let count = list.item_count();
+                    list.reset(count);
+                    if top.item_ix < count {
+                        list.scroll_to(top);
+                    }
+                }
+                cx.notify();
+            }),
             cx.on_release(|this, cx| {
                 if let State::Image { frame, .. } = &this.state {
                     let frame = frame.clone();
@@ -797,7 +807,7 @@ impl FileView {
         let settings = crate::settings::Settings::get(cx);
         let key = TextWidthsKey {
             generation: self.generation,
-            font_size: px(settings.buffer_font_size),
+            font_size: code_metrics(settings).font_size,
             font_family: settings.buffer_font_family.clone(),
         };
         if let Some((cached, widths)) = &self.text_widths
@@ -805,7 +815,7 @@ impl FileView {
         {
             return *widths;
         }
-        // The font SelectableText uses for monospace text.
+        // Measure with the same code font and size as the list.
         let mut font = window.text_style().font();
         font.family = key.font_family.clone();
         let shape = |text: SharedString| {
@@ -1220,11 +1230,7 @@ impl FileView {
             )
             .child(div().flex_1().min_w(px(0.)).child(find.input.clone()))
             .when_some(label, |this, label| {
-                this.child(
-                    Label::new(label)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Muted),
-                )
+                this.child(Label::new(label).color(Color::Muted))
             })
             .child(
                 IconButton::new("file-find-previous", IconName::ArrowUp)
@@ -1293,7 +1299,7 @@ impl FileView {
             });
         h_flex()
             .flex_none()
-            .h(ui_px(34., cx))
+            .h(ui_text_row(34., cx))
             .px(px(12.))
             .gap(px(8.))
             .border_b_1()
@@ -1302,7 +1308,6 @@ impl FileView {
             .child(
                 div().flex_1().min_w(px(0.)).child(
                     Label::new(crate::sessions::display_path(&self.path))
-                        .size(LabelSize::Small)
                         .color(Color::Muted)
                         .truncate(),
                 ),
@@ -1393,9 +1398,7 @@ impl FileView {
             }
             State::Text => {
                 let settings = crate::settings::Settings::get(cx);
-                let font_size = px(settings.buffer_font_size);
-                let line_height = px(settings.buffer_line_height());
-                let font_family = settings.buffer_font_family.clone();
+                let line_height = code_metrics(settings).line_height;
                 let gutter_color = cx.theme().colors.text_placeholder;
                 let target_color = cx.theme().colors.text;
                 let target_line = self.target_line;
@@ -1431,8 +1434,6 @@ impl FileView {
                             text,
                             &this.selection,
                         )
-                        .text_size(font_size, line_height)
-                        .monospace()
                         .spans(spans);
                         let line_number = this.text_rows.line_numbers.get(index).copied().flatten();
                         let is_target = line_number.is_some() && line_number == target_line;
@@ -1477,9 +1478,6 @@ impl FileView {
                                     .pl(px(ROW_PADDING))
                                     .bg(gutter_background)
                                     .block_mouse_except_scroll()
-                                    .font_family(font_family.clone())
-                                    .text_size(font_size)
-                                    .line_height(line_height)
                                     .text_color(if is_target {
                                         target_color
                                     } else {
@@ -1509,6 +1507,7 @@ impl FileView {
                 )
                 .size_full()
                 .py(px(8.));
+                let lines = div().size_full().code_font(settings).child(lines);
                 if wrap {
                     div()
                         .relative()
@@ -1607,7 +1606,7 @@ impl FileView {
         Some(
             h_flex()
                 .flex_none()
-                .h(ui_px(24., cx))
+                .h(ui_text_row(24., cx))
                 .pl(px(12.))
                 .pr(px(6.))
                 .gap(px(8.))
@@ -1618,7 +1617,6 @@ impl FileView {
                 .child(
                     div().flex_1().min_w(px(0.)).child(
                         Label::new(facts.join(" · "))
-                            .size(LabelSize::XSmall)
                             .color(Color::Placeholder)
                             .truncate(),
                     ),
@@ -1636,11 +1634,9 @@ fn message(text: String) -> AnyElement {
         .justify_center()
         .px(px(24.))
         .child(
-            div().text_center().child(
-                Label::new(text)
-                    .size(LabelSize::Small)
-                    .color(Color::Placeholder),
-            ),
+            div()
+                .text_center()
+                .child(Label::new(text).color(Color::Placeholder)),
         )
         .into_any_element()
 }

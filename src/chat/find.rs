@@ -280,11 +280,7 @@ impl ChatView {
                 )
                 .child(div().flex_1().min_w(px(0.)).child(bar.input.clone()))
                 .when(none, |this| {
-                    this.child(
-                        Label::new(t!("find-no-matches"))
-                            .size(LabelSize::XSmall)
-                            .color(Color::Muted),
-                    )
+                    this.child(Label::new(t!("find-no-matches")).color(Color::Muted))
                 })
                 .child(
                     IconButton::new("find-previous", IconName::ArrowUp)

@@ -27,6 +27,7 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 /// The range of the text sizes, in pixels.
 pub const MIN_FONT_SIZE: f32 = 8.;
 pub const MAX_FONT_SIZE: f32 = 32.;
+pub const DEFAULT_TEXT_SIZE: f32 = 14.;
 /// The range of `ui_font_scale`. The interface was looked at from end to end
 /// at both bounds; widths do not scale (see `ui::scale`), so look at it again
 /// before raising the maximum.
@@ -82,7 +83,7 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
   // Font of the interface. ".SystemUIFont" is the system font.
   "ui_font_family": ".SystemUIFont",
 
-  // Text size of messages and answers, in pixels.
+  // Base Text size before Interface size is applied (legacy key name).
   "agent_font_size": 14,
 
   // When scrollbars show: "system" (on macOS as set in System Settings, on
@@ -107,13 +108,12 @@ const DEFAULT_FILE: &str = r#"// Pi GPUI settings.
   // Keep answered or dismissed Pi prompts visible until the chat tab is closed.
   "show_completed_pi_prompts": false,
 
-  // Size of the interface, from 0.8 to 2: 1.2 makes its text, icons and
-  // rows a fifth bigger. Messages and code keep their own sizes
-  // ("agent_font_size", "buffer_font_size").
+  // Interface size, from 0.8 to 2, multiplies both font sizes, line heights,
+  // icons and the controls that contain them.
   // "ui_font_scale": 1,
 
-  // Font of code blocks, tool output and inline code, and text size of
-  // code blocks and open files. JetBrains Mono NL comes with the app;
+  // Code font and base Code size. Backticks use the code family at the
+  // surrounding Markdown size. JetBrains Mono NL comes with the app;
   // another font that is not installed falls back to Menlo.
   "buffer_font_family": "JetBrains Mono NL",
   "buffer_font_size": 12,
@@ -126,7 +126,7 @@ pub struct Settings {
     /// `"system"` or a language code such as `"uk"` (see `i18n`).
     pub language: String,
     pub ui_font_family: SharedString,
-    pub agent_font_size: f32,
+    pub text_font_size: f32,
     /// Widest the transcript column gets; `None` is the whole window.
     pub content_max_width: Option<f32>,
     pub wider_user_messages: bool,
@@ -134,10 +134,8 @@ pub struct Settings {
     pub tool_output_max_lines: u16,
     pub show_completed_pi_prompts: bool,
     pub buffer_font_family: SharedString,
-    pub buffer_font_size: f32,
-    /// Multiplier of the interface: its text, icons and the rows and
-    /// controls that hold them. Message and code text keep the sizes of
-    /// `agent_font_size` and `buffer_font_size`. Applied by [`Self::ui_px`].
+    pub code_font_size: f32,
+    /// Multiplier for text, code, icons and their controls. Applied by [`Self::ui_px`].
     pub ui_font_scale: f32,
     pub scrollbar: ScrollbarShow,
     pub file_tabs: FileTabsPlacement,
@@ -157,14 +155,14 @@ impl Default for Settings {
             theme: THEME_SYSTEM.to_string(),
             language: crate::i18n::SYSTEM.to_string(),
             ui_font_family: ".SystemUIFont".into(),
-            agent_font_size: 14.,
+            text_font_size: DEFAULT_TEXT_SIZE,
             content_max_width: Some(DEFAULT_CONTENT_WIDTH),
             wider_user_messages: false,
             tool_input_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
             tool_output_max_lines: DEFAULT_TOOL_VIEWPORT_LINES,
             show_completed_pi_prompts: false,
             buffer_font_family: DEFAULT_BUFFER_FONT.into(),
-            buffer_font_size: 12.,
+            code_font_size: 12.,
             ui_font_scale: 1.,
             scrollbar: ScrollbarShow::System,
             file_tabs: FileTabsPlacement::Tabs,
@@ -217,7 +215,7 @@ impl Settings {
             // Any code: the languages are looked up when it is applied.
             language: text("language", defaults.language.into()).to_string(),
             ui_font_family: text("ui_font_family", defaults.ui_font_family),
-            agent_font_size: size("agent_font_size", defaults.agent_font_size),
+            text_font_size: size("agent_font_size", defaults.text_font_size),
             content_max_width: match &value["content_max_width"] {
                 Value::String(text) if text.trim().eq_ignore_ascii_case(CONTENT_WIDTH_FULL) => None,
                 // Narrower than this the composer's controls no longer fit.
@@ -236,7 +234,7 @@ impl Settings {
                 .as_bool()
                 .unwrap_or(defaults.show_completed_pi_prompts),
             buffer_font_family: text("buffer_font_family", defaults.buffer_font_family),
-            buffer_font_size: size("buffer_font_size", defaults.buffer_font_size),
+            code_font_size: size("buffer_font_size", defaults.code_font_size),
             ui_font_scale: value["ui_font_scale"]
                 .as_f64()
                 .map(|scale| (scale as f32).clamp(MIN_UI_SCALE, MAX_UI_SCALE))
@@ -276,18 +274,6 @@ impl Settings {
         crate::setups::named(&self.pi_setups, key)
             .map(|setup| setup.launch.clone())
             .unwrap_or_default()
-    }
-
-    /// Line height for transcript text. Like `agent_font_size`, not scaled
-    /// by `ui_font_scale`.
-    pub fn agent_line_height(&self) -> f32 {
-        (self.agent_font_size * 1.5).round()
-    }
-
-    /// Line height for code. Like `buffer_font_size`, not scaled by
-    /// `ui_font_scale`.
-    pub fn buffer_line_height(&self) -> f32 {
-        (self.buffer_font_size * 1.618).round()
     }
 
     /// An interface size, written for scale 1, at `ui_font_scale`. The only
@@ -1088,13 +1074,13 @@ mod tests {
         let settings =
             parse(r#"{ "theme": 7, "agent_font_size": 16, "buffer_font_size": "big" }"#).unwrap();
         assert_eq!(settings.theme, THEME_SYSTEM);
-        assert_eq!(settings.agent_font_size, 16.);
-        assert_eq!(settings.buffer_font_size, 12.);
+        assert_eq!(settings.text_font_size, 16.);
+        assert_eq!(settings.code_font_size, 12.);
         assert!(parse("{ broken").is_err());
     }
 
     #[test]
-    fn interface_sizes_follow_the_scale_and_text_sizes_do_not() {
+    fn interface_scale_preserves_the_base_settings() {
         let at = |scale: f32| Settings {
             ui_font_scale: scale,
             ..Settings::default()
@@ -1102,11 +1088,8 @@ mod tests {
         assert_eq!(at(1.).ui_px(28.), px(28.));
         assert_eq!(at(2.).ui_px(28.), px(56.));
         assert_eq!(at(0.8).ui_px(20.), px(16.));
-        // The message and code sizes have their own steppers.
-        assert_eq!(at(2.).agent_font_size, at(1.).agent_font_size);
-        assert_eq!(at(2.).agent_line_height(), at(1.).agent_line_height());
-        assert_eq!(at(2.).buffer_font_size, at(1.).buffer_font_size);
-        assert_eq!(at(2.).buffer_line_height(), at(1.).buffer_line_height());
+        assert_eq!(at(2.).text_font_size, at(1.).text_font_size);
+        assert_eq!(at(2.).code_font_size, at(1.).code_font_size);
     }
 
     #[test]
@@ -1267,7 +1250,7 @@ mod tests {
         assert_eq!(parse(&updated).unwrap().theme, THEME_LIGHT);
 
         let sized = set_top_level_value(&updated, "agent_font_size", &json!(16));
-        assert_eq!(parse(&sized).unwrap().agent_font_size, 16.);
+        assert_eq!(parse(&sized).unwrap().text_font_size, 16.);
         assert_eq!(sized.len(), updated.len());
     }
 

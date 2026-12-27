@@ -21,7 +21,8 @@ use gpui::{
 
 use crate::settings::Settings;
 use crate::text_input::{SelectionDrag, SelectionUnit, TextLayout};
-use crate::ui::{ActiveTheme as _, Color, LabelSize};
+use crate::ui::typography::code_metrics;
+use crate::ui::{ActiveTheme as _, Color};
 
 /// Inline formatting for a byte range of a [`SelectableText`].
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -336,48 +337,15 @@ pub(crate) fn range_in_block(range: Range<usize>, start: usize, len: usize) -> R
     range.start.saturating_sub(start).min(len)..range.end.saturating_sub(start).min(len)
 }
 
-/// Where the font size and line height of a [`SelectableText`] come from.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum TextSize {
-    /// What the parent element set. Final: whoever set it decided whether it
-    /// follows the interface scale (a message's text does not).
-    #[default]
-    Inherited,
-    /// An interface size by name: follows `ui_font_scale`, like a `Label`.
-    Label(LabelSize),
-    /// Exact pixels from the caller. Final: this is how message and code
-    /// text keep the sizes of their own settings at every interface scale.
-    Exact {
-        font_size: Pixels,
-        line_height: Pixels,
-    },
-}
-
-impl TextSize {
-    /// Font size and line height in pixels; `inherited` is the parent's.
-    fn resolve(self, inherited: (Pixels, Pixels), settings: &Settings) -> (Pixels, Pixels) {
-        match self {
-            TextSize::Inherited => inherited,
-            TextSize::Label(size) => size.scaled(settings),
-            TextSize::Exact {
-                font_size,
-                line_height,
-            } => (font_size, line_height),
-        }
-    }
-}
-
 pub struct SelectableText {
     key: SharedString,
     text: SharedString,
     selection: Entity<TextSelection>,
     group: Option<(Rc<SelectionGroup>, usize)>,
     color: Option<Color>,
-    size: TextSize,
     weight: Option<FontWeight>,
     italic: bool,
     monospace: bool,
-    font_family: Option<SharedString>,
     /// Lay out on one line per hard line break and report the natural width.
     no_wrap: bool,
     /// Wrap only text whose shaped lines are wider than the element.
@@ -398,11 +366,9 @@ impl SelectableText {
             selection: selection.clone(),
             group: None,
             color: None,
-            size: TextSize::default(),
             weight: None,
             italic: false,
             monospace: false,
-            font_family: None,
             no_wrap: false,
             wrap_when_wider: false,
             spans: Rc::from([]),
@@ -421,11 +387,6 @@ impl SelectableText {
             Some(self.text.as_str())
         );
         self.group = Some((group.clone(), start));
-        self
-    }
-
-    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
-        self.font_family = Some(family.into());
         self
     }
 
@@ -448,17 +409,6 @@ impl SelectableText {
         self
     }
 
-    /// An exact font size and line height, used as they are: the interface
-    /// scale is not applied. For text sized by a setting of its own, such as
-    /// messages and code; interface text takes [`Self::size`].
-    pub fn text_size(mut self, font_size: Pixels, line_height: Pixels) -> Self {
-        self.size = TextSize::Exact {
-            font_size,
-            line_height,
-        };
-        self
-    }
-
     pub fn weight(mut self, weight: FontWeight) -> Self {
         self.weight = Some(weight);
         self
@@ -466,12 +416,6 @@ impl SelectableText {
 
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
-        self
-    }
-
-    /// An interface text size, which follows `ui_font_scale`.
-    pub fn size(mut self, size: LabelSize) -> Self {
-        self.size = TextSize::Label(size);
         self
     }
 
@@ -493,20 +437,21 @@ impl SelectableText {
         if self.monospace {
             style.font_family = code_font.clone();
         }
-        if let Some(family) = &self.font_family {
-            style.font_family = family.clone();
-        }
         if self.italic {
             style.font_style = FontStyle::Italic;
         }
         if let Some(weight) = self.weight {
             style.font_weight = weight;
         }
-        let inherited = (
-            style.font_size.to_pixels(window.rem_size()),
-            window.line_height(),
-        );
-        let (font_size, line_height) = self.size.resolve(inherited, settings);
+        let (font_size, line_height) = if self.monospace {
+            let metrics = code_metrics(settings);
+            (metrics.font_size, metrics.line_height)
+        } else {
+            (
+                style.font_size.to_pixels(window.rem_size()),
+                window.line_height(),
+            )
+        };
         let base = TextRun {
             len: 0,
             font: style.font(),
@@ -1172,31 +1117,6 @@ fn percent_decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Message and code text reach a block as exact or inherited pixels and
-    /// must look the same at every interface scale; a named size is
-    /// interface text and is scaled, once.
-    #[test]
-    fn only_a_named_size_follows_the_interface_scale() {
-        let at = |scale: f32| Settings {
-            ui_font_scale: scale,
-            ..Settings::default()
-        };
-        let message = (px(14.), px(21.));
-        let code = TextSize::Exact {
-            font_size: px(12.),
-            line_height: px(19.),
-        };
-        for scale in [0.8, 1., 1.2, 2.] {
-            let settings = at(scale);
-            // A message of your own inherits the chat's text size.
-            assert_eq!(TextSize::Inherited.resolve(message, &settings), message);
-            assert_eq!(code.resolve(message, &settings), (px(12.), px(19.)));
-        }
-        let small = TextSize::Label(LabelSize::Small);
-        assert_eq!(small.resolve(message, &at(1.)), (px(12.), px(17.)));
-        assert_eq!(small.resolve(message, &at(2.)), (px(24.), px(34.)));
-    }
 
     #[test]
     fn selection_across_blocks_keeps_partial_ends_and_whole_middle() {

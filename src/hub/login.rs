@@ -341,11 +341,7 @@ impl HubView {
         rows.push(
             div()
                 .pb(px(10.))
-                .child(
-                    Label::new(t!("login-about", file = auth_file))
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
-                )
+                .child(Label::new(t!("login-about", file = auth_file)).color(Color::Muted))
                 .into_any_element(),
         );
 
@@ -360,10 +356,7 @@ impl HubView {
                         .gap(px(6.))
                         .py(px(8.))
                         .child(Spinner::new().size(IconSize::XSmall))
-                        .child(
-                            LoadingLabel::new(t!("login-asking-pi-about-providers"))
-                                .size(LabelSize::Small),
-                        )
+                        .child(LoadingLabel::new(t!("login-asking-pi-about-providers")))
                         .into_any_element(),
                 );
                 return rows;
@@ -371,7 +364,6 @@ impl HubView {
             Some(Err(error)) => {
                 rows.push(
                     Label::new(t!("login-could-not-list-providers", error = error))
-                        .size(LabelSize::Small)
                         .color(Color::Error)
                         .into_any_element(),
                 );
@@ -410,13 +402,9 @@ impl HubView {
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .child(Label::new(provider.id.clone()).size(LabelSize::Small)),
+                        .child(Label::new(provider.id.clone())),
                 )
-                .child(
-                    Label::new(how)
-                        .size(LabelSize::XSmall)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(how).color(Color::Placeholder))
                 .when(provider.stored, |this| {
                     this.child(if logging_out {
                         Spinner::new().size(IconSize::XSmall).into_any_element()
@@ -442,7 +430,6 @@ impl HubView {
                     } else {
                         t!("login-ready")
                     })
-                    .size(LabelSize::Small)
                     .color(Color::Muted)
                     .weight(FontWeight::MEDIUM),
                 )
@@ -466,7 +453,7 @@ impl HubView {
             let id = provider.id.clone();
             div()
                 .id(ElementId::Name(format!("login:{id}").into()))
-                .h(ui_px(24., cx))
+                .h(ui_text_row(24., cx))
                 .px(px(9.))
                 .flex()
                 .items_center()
@@ -474,7 +461,6 @@ impl HubView {
                 .border_1()
                 .border_color(colors.border_variant)
                 .bg(colors.element_background)
-                .text_size(ui_px(12., cx))
                 .text_color(colors.text)
                 .when(!busy, |this| {
                     this.cursor_pointer()
@@ -494,7 +480,6 @@ impl HubView {
                 .child(
                     div().flex_1().child(
                         Label::new(t!("login-log-in-to"))
-                            .size(LabelSize::Small)
                             .color(Color::Muted)
                             .weight(FontWeight::MEDIUM),
                     ),
@@ -521,15 +506,12 @@ impl HubView {
                             "login-more-providers",
                             count = others.len() - shown.len()
                         ))
-                        .size(LabelSize::XSmall)
                         .color(Color::Placeholder),
                     )
                 })
                 .when(others.is_empty() && !filter.is_empty(), |this| {
                     this.child(
-                        Label::new(t!("login-no-provider-matches"))
-                            .size(LabelSize::XSmall)
-                            .color(Color::Placeholder),
+                        Label::new(t!("login-no-provider-matches")).color(Color::Placeholder),
                     )
                 })
                 .into_any_element(),
@@ -538,11 +520,7 @@ impl HubView {
             rows.push(
                 div()
                     .pt(px(10.))
-                    .child(
-                        Label::new(message.clone())
-                            .size(LabelSize::Small)
-                            .color(*color),
-                    )
+                    .child(Label::new(message.clone()).color(*color))
                     .into_any_element(),
             );
         }
@@ -590,15 +568,10 @@ impl HubView {
                         .text_color(colors.text_accent)
                         .tooltip(Tooltip::text(t!("login-open-in-the-browser")))
                         .on_click(move |_, _, cx| cx.open_url(&url))
-                        .child(
-                            Label::new(text.to_string())
-                                .size(LabelSize::Small)
-                                .truncate(),
-                        )
+                        .child(Label::new(text.to_string()).truncate())
                         .into_any_element()
                 } else {
                     Label::new(text.to_string())
-                        .size(LabelSize::Small)
                         .color(Color::Muted)
                         .into_any_element()
                 }
@@ -610,7 +583,7 @@ impl HubView {
             v_flex()
                 .gap(px(6.))
                 .pt(px(6.))
-                .child(Label::new(question.clone()).size(LabelSize::Small))
+                .child(Label::new(question.clone()))
                 .child(
                     h_flex()
                         .gap(px(6.))
@@ -653,12 +626,9 @@ impl HubView {
                         this.child(Spinner::new().size(IconSize::XSmall))
                     })
                     .child(
-                        div().flex_1().child(
-                            Label::new(status)
-                                .size(LabelSize::Small)
-                                .weight(FontWeight::MEDIUM)
-                                .color(color),
-                        ),
+                        div()
+                            .flex_1()
+                            .child(Label::new(status).weight(FontWeight::MEDIUM).color(color)),
                     )
                     .when(running && !api_key && !login.secret, |this| {
                         this.child(

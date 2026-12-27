@@ -1076,7 +1076,7 @@ impl ChatView {
                         .flex_none()
                         .max_w(px(360.))
                         .gap(px(5.))
-                        .h(ui_px(22., cx))
+                        .h(ui_text_row(22., cx))
                         .px(px(7.))
                         .rounded(px(5.))
                         .border_1()
@@ -1105,7 +1105,6 @@ impl ChatView {
                         ))
                         .child(
                             Label::new(title)
-                                .size(LabelSize::XSmall)
                                 .color(if openable {
                                     Color::Default
                                 } else {
@@ -1116,12 +1115,10 @@ impl ChatView {
                 )
                 .when_some(reason, |this, reason| {
                     this.child(
-                        div().flex_1().min_w(px(0.)).child(
-                            Label::new(reason)
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder)
-                                .truncate(),
-                        ),
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(Label::new(reason).color(Color::Placeholder).truncate()),
                     )
                 })
         });
@@ -1539,7 +1536,9 @@ impl ChatView {
             list.scroll_top(),
             list.overflow(),
             list.viewport_bounds().size.height,
-            px(crate::settings::Settings::get(cx).agent_line_height()),
+            TextSize::Base
+                .metrics(crate::settings::Settings::get(cx))
+                .line_height,
         );
         list.set_scroll_top(target);
         cx.notify();
@@ -3331,7 +3330,7 @@ impl ChatView {
                     v_flex()
                         .flex_1()
                         .gap(px(8.))
-                        .child(Label::new(message).size(LabelSize::Small))
+                        .child(Label::new(message))
                         .child(
                             h_flex().child(
                                 Button::new("restart-pi", t!("chat-restart-pi"))
@@ -3387,11 +3386,7 @@ impl ChatView {
                                     .size(IconSize::XSmall)
                                     .color(Color::Accent),
                             )
-                            .child(
-                                Label::new(t!("chat-steering-message"))
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Accent),
-                            ),
+                            .child(Label::new(t!("chat-steering-message")).color(Color::Accent)),
                     )
                 })
                 .child(
@@ -3414,7 +3409,7 @@ impl ChatView {
                                         .when(!body.is_empty(), |this| this.mb(px(6.)))
                                         .children(skills.iter().map(|skill| {
                                             h_flex()
-                                                .h(ui_px(20., cx))
+                                                .h(ui_text_row(20., cx))
                                                 .px(px(6.))
                                                 .gap(px(4.))
                                                 .rounded(px(4.))
@@ -3428,7 +3423,6 @@ impl ChatView {
                                                 )
                                                 .child(
                                                     Label::new(skill.to_string())
-                                                        .size(LabelSize::XSmall)
                                                         .color(Color::Muted),
                                                 )
                                         })),
@@ -3514,10 +3508,7 @@ impl ChatView {
                                             .color(Color::Error),
                                     ),
                                 )
-                                .child(
-                                    SelectableText::new(key("error"), error, &self.selection)
-                                        .size(LabelSize::Small),
-                                ),
+                                .child(SelectableText::new(key("error"), error, &self.selection)),
                         )
                     })
                     .into_any_element()
@@ -3607,7 +3598,8 @@ impl ChatView {
                     .child(
                         h_flex()
                             .gap(px(6.))
-                            .h(ui_px(28., cx))
+                            .h(ui_text_row(28., cx)
+                                .max(code_metrics(crate::settings::Settings::get(cx)).line_height))
                             .pl(px(8.))
                             .pr(px(4.))
                             .bg(header_background)
@@ -3617,14 +3609,9 @@ impl ChatView {
                                     .size(IconSize::XSmall)
                                     .color(Color::Muted),
                             )
-                            .child(
-                                Label::new(name.clone())
-                                    .size(LabelSize::Small)
-                                    .weight(FontWeight::MEDIUM),
-                            )
+                            .child(Label::new(name.clone()).weight(FontWeight::MEDIUM))
                             .child({
                                 let label = Label::new(attachments::display_text(detail))
-                                    .size(LabelSize::Small)
                                     .color(Color::Muted)
                                     .monospace()
                                     .truncate();
@@ -3651,11 +3638,7 @@ impl ChatView {
                                 })
                             })
                             .when_some(timing, |this, timing| {
-                                this.child(
-                                    Label::new(timing)
-                                        .size(LabelSize::XSmall)
-                                        .color(Color::Placeholder),
-                                )
+                                this.child(Label::new(timing).color(Color::Placeholder))
                             })
                             .children(log_button)
                             .when(has_details, |this| {
@@ -3681,11 +3664,8 @@ impl ChatView {
                                 .border_t_1()
                                 .border_color(colors.border_variant)
                         };
-                        let heading = |text| {
-                            div()
-                                .px(px(8.))
-                                .child(Label::new(text).size(LabelSize::XSmall).color(Color::Muted))
-                        };
+                        let heading =
+                            |text| div().px(px(8.)).child(Label::new(text).color(Color::Muted));
                         this.children(proposed.map(|input| {
                             section()
                                 .child(heading(t!("chat-tool-proposed-input")))
@@ -3809,18 +3789,12 @@ impl ChatView {
                                     .gap(px(6.))
                                     .flex_none()
                                     .child(icon)
-                                    .child(Label::new(headline).size(LabelSize::Small).color(
-                                        match state {
-                                            SummaryState::Failed(_) => Color::Error,
-                                            _ => Color::Muted,
-                                        },
-                                    ))
+                                    .child(Label::new(headline).color(match state {
+                                        SummaryState::Failed(_) => Color::Error,
+                                        _ => Color::Muted,
+                                    }))
                                     .when(!detail.is_empty(), |this| {
-                                        this.child(
-                                            Label::new(detail)
-                                                .size(LabelSize::XSmall)
-                                                .color(Color::Placeholder),
-                                        )
+                                        this.child(Label::new(detail).color(Color::Placeholder))
                                     })
                                     .when(has_summary, |this| {
                                         this.child(disclosure_button(
@@ -3859,7 +3833,6 @@ impl ChatView {
                             SharedString::from(text.clone()),
                             &self.selection,
                         )
-                        .size(LabelSize::Small)
                         .color(color),
                     )
                     .into_any_element()
@@ -3978,7 +3951,7 @@ impl ChatView {
                                 // Astride the row's top edge at every scale.
                                 .top(ui_px(-11., cx))
                                 .right(px(8.))
-                                .h(ui_px(17., cx))
+                                .h(ui_text_row(17., cx))
                                 .rounded(px(5.))
                                 .border_1()
                                 .border_color(colors.border_variant)
@@ -4011,7 +3984,6 @@ impl ChatView {
                                                     ),
                                                     None => format_time(at, false),
                                                 })
-                                                .size(LabelSize::XSmall)
                                                 .color(Color::Muted),
                                             ),
                                     )
@@ -4089,7 +4061,6 @@ impl ChatView {
                     .when_some(thought.title.clone(), |this, title| {
                         this.child(
                             Label::new(title)
-                                .size(LabelSize::Small)
                                 .color(Color::Muted)
                                 .weight(FontWeight::MEDIUM),
                         )
@@ -4100,18 +4071,14 @@ impl ChatView {
                             SharedString::from(thought.body.clone()),
                             &self.selection,
                         )
-                        .size(LabelSize::Small)
                         .color(Color::Placeholder)
                         .italic(),
                     )
                     .into_any_element()
             } else if live {
-                LoadingLabel::new(thought.preview())
-                    .size(LabelSize::Small)
-                    .into_any_element()
+                LoadingLabel::new(thought.preview()).into_any_element()
             } else {
                 Label::new(thought.preview())
-                    .size(LabelSize::Small)
                     .color(Color::Muted)
                     .italic()
                     .truncate()
@@ -4157,11 +4124,7 @@ impl ChatView {
                         .px(px(8.))
                         .pt(px(if index == 0 { 2. } else { 8. }))
                         .pb(px(2.))
-                        .child(
-                            Label::new(model.provider.to_uppercase())
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder),
-                        )
+                        .child(Label::new(model.provider.to_uppercase()).color(Color::Placeholder))
                         .into_any_element(),
                 );
             }
@@ -4191,17 +4154,9 @@ impl ChatView {
                             )
                         }),
                 )
-                .child(
-                    Label::new(model.name.clone())
-                        .size(LabelSize::Small)
-                        .truncate(),
-                )
+                .child(Label::new(model.name.clone()).truncate())
                 .when_some(model.context_window.map(format_tokens), |this, context| {
-                    this.end_slot(
-                        Label::new(context)
-                            .size(LabelSize::XSmall)
-                            .color(Color::Placeholder),
-                    )
+                    this.end_slot(Label::new(context).color(Color::Placeholder))
                 })
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.select_model(selected.clone(), window, cx)
@@ -4219,17 +4174,13 @@ impl ChatView {
                 .px(px(10.))
                 .py(px(10.))
                 .child(Spinner::new().size(IconSize::XSmall))
-                .child(LoadingLabel::new(t!("chat-loading-models")).size(LabelSize::Small))
+                .child(LoadingLabel::new(t!("chat-loading-models")))
                 .into_any_element()
         } else if rows.is_empty() {
             div()
                 .px(px(10.))
                 .py(px(10.))
-                .child(
-                    Label::new(t!("chat-no-models-match"))
-                        .size(LabelSize::Small)
-                        .color(Color::Placeholder),
-                )
+                .child(Label::new(t!("chat-no-models-match")).color(Color::Placeholder))
                 .into_any_element()
         } else {
             div()
@@ -4282,11 +4233,9 @@ impl ChatView {
                         .border_t_1()
                         .border_color(colors.border_variant)
                         .child(
-                            div().mr(px(4.)).child(
-                                Label::new(t!("chat-thinking-level"))
-                                    .size(LabelSize::XSmall)
-                                    .color(Color::Muted),
-                            ),
+                            div()
+                                .mr(px(4.))
+                                .child(Label::new(t!("chat-thinking-level")).color(Color::Muted)),
                         )
                         .children(self.thinking_levels.iter().enumerate().map(
                             |(position, level)| {
@@ -4310,7 +4259,7 @@ impl ChatView {
         let chip = h_flex()
             .id("model-chip")
             .gap(px(4.))
-            .h(ui_px(22., cx))
+            .h(ui_text_row(22., cx))
             .px(px(6.))
             .min_w(px(0.))
             .rounded(px(5.))
@@ -4329,7 +4278,6 @@ impl ChatView {
             })
             .child(
                 Label::new(self.model_label())
-                    .size(LabelSize::XSmall)
                     .color(Color::Muted)
                     .truncate(),
             )
@@ -4391,21 +4339,17 @@ impl ChatView {
 
         // Fixed height, so the list does not jump when activity appears.
         let activity_line = h_flex()
-            .h(ui_px(22., cx))
+            .h(ui_text_row(22., cx))
             .gap(px(6.))
             .when_some(self.activity(), |this, activity| {
                 this.child(Spinner::new().size(IconSize::XSmall).color(Color::Accent))
-                    .child(LoadingLabel::new(activity).size(LabelSize::Small))
+                    .child(LoadingLabel::new(activity))
             })
             .when(self.running, |this| {
                 this.child(div().flex_1()).child(
                     h_flex()
                         .gap(px(4.))
-                        .child(
-                            Label::new(t!("chat-to-stop"))
-                                .size(LabelSize::XSmall)
-                                .color(Color::Placeholder),
-                        )
+                        .child(Label::new(t!("chat-to-stop")).color(Color::Placeholder))
                         .child(KeyHint::new("Esc")),
                 )
             });
@@ -4653,11 +4597,7 @@ impl Render for ChatView {
                             .color(Color::Placeholder),
                     )
                     .child(Label::new(t!("chat-ready")).color(Color::Muted))
-                    .child(
-                        Label::new(t!("chat-empty-hint"))
-                            .size(LabelSize::Small)
-                            .color(Color::Placeholder),
-                    ),
+                    .child(Label::new(t!("chat-empty-hint")).color(Color::Placeholder)),
                 Connection::Failed(_) | Connection::Exited(_) => v_flex(),
             };
             div()
@@ -4800,11 +4740,6 @@ impl Render for ChatView {
             .size_full()
             .bg(colors.editor_background)
             .text_color(colors.text)
-            // "Message size", which the interface scale leaves alone. Your
-            // own messages inherit it; an answer's markdown sets the same
-            // size itself, and interface text here has sizes of its own.
-            .text_size(px(crate::settings::Settings::get(cx).agent_font_size))
-            .line_height(px(crate::settings::Settings::get(cx).agent_line_height()))
             .children(self.render_connection_banner(cx))
             .child(body)
             .child(self.render_composer(window, cx))
